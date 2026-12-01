@@ -26,6 +26,7 @@ agent:
     keyLength: 64
   session:
     helloTimeout: 10s
+    signalTimeout: 10s
     maxPendingConnections: 100
 
 logging.level:

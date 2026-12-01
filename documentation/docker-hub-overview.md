@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS agent
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     station_id UUID NOT NULL,
     display_name VARCHAR(30) NOT NULL,
-    secret VARCHAR(256),
+    secret_hash VARCHAR(256),
     UNIQUE (station_id, display_name)
 );
 ```

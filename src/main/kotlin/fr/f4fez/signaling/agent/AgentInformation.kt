@@ -6,8 +6,7 @@ import java.util.*
 data class AgentInformation(
     var stationId: UUID,
     var displayName: String,
-    var secret: String?,
     val id: UUID? = null,
 )
 
-fun AgentEntity.toAgentInformation() = AgentInformation(stationId, displayName, secret, id)
+fun AgentEntity.toAgentInformation() = AgentInformation(stationId, displayName, id)
