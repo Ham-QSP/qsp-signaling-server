@@ -194,7 +194,8 @@ class AgentSessionSocketController(
 
     private fun sendErrorAndClose(agentSession: AgentSession, code: Int, message: String, exchangeId: Int = 0) {
         logger.debug { "[${agentSession.agentDescription?.agentName}] $message" }
-        sendExchange(agentSession, GenericErrorResponse(code, message, exchangeId))
+        // Not through sendExchange: an agent that has not sent its hello yet must get the error too
+        agentSession.agentSessionSocketEmitter?.sendExchange(GenericErrorResponse(code, message, exchangeId))
         agentSession.agentSessionSocketEmitter?.close()
         processConnectionEnd(agentSession)
     }
