@@ -16,7 +16,6 @@ package fr.f4fez.signaling.agent
 
 import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
-import fr.f4fez.signaling.management.dal.AgentSecrets
 import org.springframework.stereotype.Component
 import reactor.core.publisher.Mono
 import java.util.*

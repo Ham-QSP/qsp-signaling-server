@@ -19,7 +19,7 @@ import fr.f4fez.signaling.error.InvalidRequest
 import fr.f4fez.signaling.error.StationAlreadyExistsException
 import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
-import fr.f4fez.signaling.management.dal.AgentSecrets
+import fr.f4fez.signaling.agent.AgentSecrets
 import fr.f4fez.signaling.management.dal.StationEntity
 import fr.f4fez.signaling.management.dal.StationGrantRepository
 import fr.f4fez.signaling.management.dal.StationRepository

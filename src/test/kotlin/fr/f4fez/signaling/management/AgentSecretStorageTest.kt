@@ -15,7 +15,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.signaling.management
 
 import fr.f4fez.signaling.agent.AgentAuthenticator
-import fr.f4fez.signaling.management.dal.AgentSecrets
+import fr.f4fez.signaling.agent.AgentSecrets
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

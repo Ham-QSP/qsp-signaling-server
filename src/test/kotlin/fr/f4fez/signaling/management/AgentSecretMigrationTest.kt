@@ -14,7 +14,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
  */
 package fr.f4fez.signaling.management
 
-import fr.f4fez.signaling.management.dal.AgentSecrets
+import fr.f4fez.signaling.agent.AgentSecrets
 import liquibase.Contexts
 import liquibase.LabelExpression
 import liquibase.Liquibase
