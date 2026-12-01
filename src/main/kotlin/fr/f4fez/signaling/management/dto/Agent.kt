@@ -41,5 +41,5 @@ data class Agent(
 
 }
 
-fun AgentEntity.toDTO() = Agent(stationId, displayName, secret?.substring(0, 4) + "***", id)
-fun AgentEntity.toDTOWithSecret() = Agent(stationId, displayName, secret, id)
+fun AgentEntity.toDTO() = Agent(stationId, displayName, secretHash?.let { "***" }, id)
+fun AgentEntity.toDTOWithSecret(secret: String) = Agent(stationId, displayName, secret, id)

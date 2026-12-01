@@ -19,6 +19,7 @@ import fr.f4fez.signaling.error.InvalidRequest
 import fr.f4fez.signaling.error.StationAlreadyExistsException
 import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
+import fr.f4fez.signaling.agent.AgentSecrets
 import fr.f4fez.signaling.management.dal.StationEntity
 import fr.f4fez.signaling.management.dal.StationGrantRepository
 import fr.f4fez.signaling.management.dal.StationRepository
@@ -80,27 +81,27 @@ class StationService(
             .map { sessionsService.getSessionByAgentId(it.id!!)?.let(it::copyWithSession) ?: it }
 
     fun registerAgent(stationId: UUID, agent: AgentUpdate): Mono<Agent> {
-        val secretBytes = ByteArray(hmacKeyLength)
-        secureRandom.nextBytes(secretBytes)
-        val entity = AgentEntity(stationId, agent.displayName, secretBytes.toHex())
-        return agentRepository.save(entity).map { a -> a.toDTOWithSecret() }
+        val secret = newSecret()
+        val entity = AgentEntity(stationId, agent.displayName, AgentSecrets.hash(secret))
+        return agentRepository.save(entity).map { a -> a.toDTOWithSecret(secret) }
     }
 
     fun deleteAgent(stationId: UUID, agentId: UUID): Mono<Void> =
         agentRepository.deleteByIdAndStationId(agentId, stationId)
 
-    fun generateAgentSecret(stationId: UUID, agentId: UUID): Mono<Agent> =
-        agentRepository.findByIdAndStationId(agentId, stationId)
-            .map { a -> generateSecretForAgent(a) }
+    fun generateAgentSecret(stationId: UUID, agentId: UUID): Mono<Agent> {
+        val secret = newSecret()
+        return agentRepository.findByIdAndStationId(agentId, stationId)
+            .map { a -> a.apply { secretHash = AgentSecrets.hash(secret) } }
             .flatMap { a -> agentRepository.save(a) }
-            .map { a -> a.toDTOWithSecret() }
+            .map { a -> a.toDTOWithSecret(secret) }
+    }
 
-
-    private fun generateSecretForAgent(a: AgentEntity): AgentEntity {
+    /** Only returned in clear to the caller: the database keeps its hash. */
+    private fun newSecret(): String {
         val secretBytes = ByteArray(hmacKeyLength)
         secureRandom.nextBytes(secretBytes)
-        a.secret = secretBytes.toHex()
-        return a
+        return secretBytes.toHex()
     }
 
     fun getGrants(stationId: UUID): Flux<StationGrant> =

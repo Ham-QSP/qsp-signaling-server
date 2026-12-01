@@ -21,11 +21,11 @@ import reactor.core.publisher.Mono
 import java.util.*
 
 interface AgentRepository : R2dbcRepository<AgentEntity, UUID> {
-    fun findByIdAndSecret(id: UUID, secret: String): Mono<AgentEntity>
+    fun findByIdAndSecretHash(id: UUID, secretHash: String): Mono<AgentEntity>
     fun findByStationId(stationId: UUID): Flux<AgentEntity>
     fun deleteByIdAndStationId(id: UUID, stationId: UUID): Mono<Void>
     fun findByIdAndStationId(agentId: UUID, stationId: UUID): Mono<AgentEntity>
 
-    @Query("select a.id as id, a.station_id as station_id, a.display_name as display_name, a.secret as secret from agent a join station_grant sg on a.station_id = sg.station_id where sg.subject = :grantedSubject")
+    @Query("select a.id as id, a.station_id as station_id, a.display_name as display_name, a.secret_hash as secret_hash from agent a join station_grant sg on a.station_id = sg.station_id where sg.subject = :grantedSubject")
     fun findByStationGrantedSubject(grantedSubject: String): Flux<AgentEntity>
 }

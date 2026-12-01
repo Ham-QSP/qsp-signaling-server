@@ -22,7 +22,8 @@ import java.util.*
 data class AgentEntity(
     var stationId: UUID,
     var displayName: String,
-    var secret: String?,
+    /** SHA-256 of the secret, see [AgentSecrets]. */
+    var secretHash: String?,
 
     @Id
     val id: UUID? = null,

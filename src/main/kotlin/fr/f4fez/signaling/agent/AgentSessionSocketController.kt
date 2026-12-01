@@ -19,7 +19,6 @@ import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import fr.f4fez.signaling.management.dal.AgentRepository
 import fr.f4fez.signaling.server.ServerDescription
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.beans.factory.annotation.Value
@@ -41,9 +40,11 @@ fun helloWatchdog(agentSession: AgentSession, timeout: Duration, close: () -> Mo
 @Component
 class AgentSessionSocketController(
     private val agentSessionService: AgentSessionService,
-    private val agentRepository: AgentRepository,
+    private val agentAuthenticator: AgentAuthenticator,
     @Value("\${agent.session.helloTimeout:10s}")
     private val helloTimeout: Duration,
+    @Value("\${agent.session.signalTimeout:10s}")
+    private val signalTimeout: Duration,
 ) {
     private val logger = KotlinLogging.logger {}
     private val objectMapper: ObjectMapper =
@@ -95,9 +96,13 @@ class AgentSessionSocketController(
         logger.debug { "{${agentSession.sessionId}} Send client init" }
         val exchangeId = agentSession.exchangeIdCounter.getAndIncrement()
         val mono = Mono.create<AgentSocketMessage> {
-            agentSession.sessionExchangeCallbacks[exchangeId] =
-                agentSession.AgentSessionExchangeCallback(it) //TODO add expiration
+            agentSession.sessionExchangeCallbacks[exchangeId] = agentSession.AgentSessionExchangeCallback(it)
         }.map { it.data as ClientInitResponsePayload }
+            .timeout(signalTimeout, Mono.defer {
+                logger.info { "{${agentSession.sessionId}} No answer to exchange $exchangeId after $signalTimeout" }
+                Mono.error(AgentSignalTimeoutException("The agent did not answer within $signalTimeout"))
+            })
+            .doFinally { agentSession.sessionExchangeCallbacks.remove(exchangeId) }
         logger.trace { "{${agentSession.sessionId}} Register signal exchange callback for exchangeId: $exchangeId" }
         sendExchange(agentSession, ClientInitMessage(ClientInitPayload(sdp), exchangeId))
 
@@ -125,7 +130,7 @@ class AgentSessionSocketController(
         val flux = if (message is AgentHelloMessage) {
             val agentId = UUID.fromString(message.data.agentId)
             logger.debug { "${agentSession.sessionId} Agent hello for agent id $agentId" }
-            val ret: Mono<AgentSocketMessage> = agentRepository.findByIdAndSecret(agentId, message.data.agentSecret)
+            val ret: Mono<AgentSocketMessage> = agentAuthenticator.authenticate(agentId, message.data.agentSecret)
                 .switchIfEmpty(Mono.error(NullPointerException("Agent not found")))
                 .map { it.toAgentInformation() }
                 .doOnNext { agentSession.agentInformation = it }
@@ -171,12 +176,16 @@ class AgentSessionSocketController(
         }
     }
 
-    private fun processAgentInitResponse(agentSession: AgentSession, message: ClientInitResponseMessage) {
+    internal fun processAgentInitResponse(agentSession: AgentSession, message: ClientInitResponseMessage) {
         val callback = agentSession.sessionExchangeCallbacks.remove(message.exchangeId)
         logger.trace { "{${agentSession.sessionId}} Call callback for exchangeId: ${message.exchangeId}" }
-        callback?.responseReceived(message) ?: sendErrorAndClose(
-            agentSession, 103, "Can't find client init SDP request", message.exchangeId
-        )
+        when {
+            callback != null -> callback.responseReceived(message)
+            // An exchange this server sent but gave up on (timeout or client gone): the agent was only slow
+            message.exchangeId in 1..<agentSession.exchangeIdCounter.get() ->
+                logger.info { "{${agentSession.sessionId}} Ignoring late answer to exchange ${message.exchangeId}" }
+            else -> sendErrorAndClose(agentSession, 103, "Can't find client init SDP request", message.exchangeId)
+        }
     }
 
     private fun processInvalidMessageCommand(agentSession: AgentSession, commandName: String) {
@@ -185,14 +194,19 @@ class AgentSessionSocketController(
 
     private fun sendErrorAndClose(agentSession: AgentSession, code: Int, message: String, exchangeId: Int = 0) {
         logger.debug { "[${agentSession.agentDescription?.agentName}] $message" }
-        sendExchange(agentSession, GenericErrorResponse(code, message, exchangeId))
+        // Not through sendExchange: an agent that has not sent its hello yet must get the error too
+        agentSession.agentSessionSocketEmitter?.sendExchange(GenericErrorResponse(code, message, exchangeId))
         agentSession.agentSessionSocketEmitter?.close()
         processConnectionEnd(agentSession)
     }
 
     private fun processConnectionEnd(agentSession: AgentSession) {
         agentSession.onConnectionEnd.accept(agentSession)
-        agentSession.sessionExchangeCallbacks.forEach { it.value.error(AgentDisconnectedException("Remote agent disconnected")) }
+        // Copied first: failing a callback removes it from the map (doFinally in clientSignal)
+        val pending = synchronized(agentSession.sessionExchangeCallbacks) {
+            agentSession.sessionExchangeCallbacks.values.toList()
+        }
+        pending.forEach { it.error(AgentDisconnectedException("Remote agent disconnected")) }
     }
 
 }
