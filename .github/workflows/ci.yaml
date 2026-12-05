@@ -25,6 +25,7 @@ permissions:
 
 env:
   JAVA_VERSION: '25'
+  SONAR_MAVEN_PLUGIN_VERSION: '5.5.0.6356'
   
 jobs:
   build:
@@ -33,6 +34,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4.39.5
         with:
@@ -43,7 +46,16 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
           cache: maven
+      # A pull request from a fork has no access to the Sonar token
       - name: Maven verify
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn --batch-mode --update-snapshots verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:${SONAR_MAVEN_PLUGIN_VERSION}:sonar
+      - name: Maven verify (fork pull request, no Sonar)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: mvn --batch-mode --update-snapshots verify
 
       - name: Perform CodeQL Analysis

@@ -31,6 +31,12 @@
         <kotlin-logging-jvm.version>8.0.7</kotlin-logging-jvm.version>
         <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
         <maven-release-plugin.version>3.3.1</maven-release-plugin.version>
+        <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+        <!-- SonarCloud analysis, run from CI. Coverage comes from the JaCoCo
+             XML report at its default path (target/site/jacoco/jacoco.xml). -->
+        <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+        <sonar.organization>ham-qsp</sonar.organization>
+        <sonar.projectKey>Ham-QSP_qsp-signaling-server</sonar.projectKey>
     </properties>
     <dependencies>
         <dependency>
@@ -162,6 +168,26 @@
                         <version>${kotlin.version}</version>
                     </dependency>
                 </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco-maven-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>jacoco-prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>jacoco-report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
