@@ -31,6 +31,9 @@ import reactor.core.publisher.Mono
 import java.time.Duration
 import java.util.*
 
+/** Error code of the message sent to an agent that could not be authenticated. */
+const val ERROR_AUTHENTICATION_FAILED = 104
+
 /** Close reason sent to an agent that could not be authenticated (at most 123 bytes, a WebSocket limit). */
 const val AUTHENTICATION_FAILED_REASON = "Agent authentication failed"
 
@@ -95,8 +98,14 @@ class AgentSessionSocketController(
         return Mono.zip(input, output).then()
             // Tell the agent why it is disconnected. The reason is the same whatever the cause, so that it does
             // not reveal whether an agent id exists.
+            // The error message says it is irrecoverable: the agent must not retry. The close reason is for the
+            // agents that do not read the message.
             .onErrorResume(AgentAuthenticationException::class.java) {
-                session.close(CloseStatus.POLICY_VIOLATION.withReason(AUTHENTICATION_FAILED_REASON))
+                val error = GenericErrorResponse(
+                    ERROR_AUTHENTICATION_FAILED, AUTHENTICATION_FAILED_REASON, irrecoverable = true,
+                )
+                session.send(Mono.just(session.textMessage(objectMapper.writeValueAsString(error))))
+                    .then(session.close(CloseStatus.POLICY_VIOLATION.withReason(AUTHENTICATION_FAILED_REASON)))
             }
             .doFinally { watchdog.dispose() }
     }

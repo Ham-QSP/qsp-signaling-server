@@ -24,6 +24,7 @@ const val MESSAGE_AGENT_HELLO = "AGENT_HELLO"
 const val MESSAGE_CLIENT_INIT = "CLIENT_INIT"
 const val MESSAGE_INIT_RESPONSE = "INIT_RESPONSE"
 const val MESSAGE_ERROR = "ERROR"
+const val MESSAGE_ERROR_LEGACY = "MESSAGE_ERROR"
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -33,7 +34,8 @@ const val MESSAGE_ERROR = "ERROR"
 @JsonSubTypes(
     JsonSubTypes.Type(value = AgentHelloMessage::class, name = MESSAGE_AGENT_HELLO),
     JsonSubTypes.Type(value = ClientInitResponseMessage::class, name = MESSAGE_INIT_RESPONSE),
-    JsonSubTypes.Type(value = GenericErrorResponse::class, name = MESSAGE_ERROR)
+    // "MESSAGE_ERROR" is the name the agent used for its own errors before the two sides agreed on "ERROR"
+    JsonSubTypes.Type(value = GenericErrorResponse::class, name = MESSAGE_ERROR, names = [MESSAGE_ERROR_LEGACY])
 )
 sealed class AgentSocketMessage(
     val command: String,
@@ -50,10 +52,17 @@ interface AgentSocketMessageResponse {
     val errorMessage: String?
 }
 
+/**
+ * An error, sent to or by an agent.
+ *
+ * [irrecoverable] tells the receiver that retrying cannot help (for instance a wrong secret): it must not try
+ * again, but stop. False, the default, is a transient error.
+ */
 class GenericErrorResponse(
     override val errorCode: Int,
     override val errorMessage: String?,
-    exchangeId: Int = 0
+    exchangeId: Int = 0,
+    val irrecoverable: Boolean = false,
 ) :
     AgentSocketMessage(MESSAGE_ERROR, exchangeId), AgentSocketMessageResponse
 
