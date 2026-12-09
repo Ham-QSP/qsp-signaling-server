@@ -33,6 +33,10 @@ class AgentSession(
     var handshakeDoneFlag = false
         private set
 
+    /** The agent could not be authenticated: the error is sent and the session closes. */
+    @Volatile
+    var authenticationRefused = false
+
     var exchangeIdCounter = AtomicInteger(1)
     var sessionExchangeCallbacks: MutableMap<Int, AgentSessionExchangeCallback> =
         Collections.synchronizedMap(mutableMapOf())

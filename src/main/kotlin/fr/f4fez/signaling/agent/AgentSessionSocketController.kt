@@ -19,6 +19,7 @@ import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.server.ServerDescription
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.beans.factory.annotation.Value
@@ -89,6 +90,15 @@ class AgentSessionSocketController(
                 processConnectionEnd(agentSession)
             }
         val output = session.send(source.map { objectMapper.writeValueAsString(it) }.map(session::textMessage))
+            // The close reason is for the agents that do not read the error message of a refusal. It is sent when
+            // the error message is written, before the end of the input, which closes the socket without a status.
+            .then(Mono.defer {
+                if (agentSession.authenticationRefused) {
+                    session.close(CloseStatus.POLICY_VIOLATION.withReason(AUTHENTICATION_FAILED_REASON))
+                } else {
+                    Mono.empty()
+                }
+            })
 
         val watchdog = helloWatchdog(agentSession, helloTimeout) {
             logger.info { "{${agentSession.sessionId}} No agent hello after $helloTimeout, closing" }
@@ -96,17 +106,6 @@ class AgentSessionSocketController(
         }.subscribe()
 
         return Mono.zip(input, output).then()
-            // Tell the agent why it is disconnected. The reason is the same whatever the cause, so that it does
-            // not reveal whether an agent id exists.
-            // The error message says it is irrecoverable: the agent must not retry. The close reason is for the
-            // agents that do not read the message.
-            .onErrorResume(AgentAuthenticationException::class.java) {
-                val error = GenericErrorResponse(
-                    ERROR_AUTHENTICATION_FAILED, AUTHENTICATION_FAILED_REASON, irrecoverable = true,
-                )
-                session.send(Mono.just(session.textMessage(objectMapper.writeValueAsString(error))))
-                    .then(session.close(CloseStatus.POLICY_VIOLATION.withReason(AUTHENTICATION_FAILED_REASON)))
-            }
             .doFinally { watchdog.dispose() }
     }
 
@@ -140,35 +139,44 @@ class AgentSessionSocketController(
         return webSocketMessageFlux.mapNotNull { deserializeMessage(agentSession, it) }
             .flatMap { message -> checkAuthentication(agentSession, message!!) }
             .doOnNext { it?.let { processDeserializedMessage(agentSession, it) } }
-            .doOnError {
-                if (it is AgentAuthenticationException) {
-                    logger.info { "${agentSession.sessionId} Agent authentication refused: ${it.message}" }
-                } else {
-                    logger.error(it) { "${agentSession.sessionId} Failed to process message" }
-                }
-            }
+            .doOnError { logger.error(it) { "${agentSession.sessionId} Failed to process message" } }
             .then()
     }
 
     private fun checkAuthentication(agentSession: AgentSession, message: AgentSocketMessage): Mono<AgentSocketMessage> {
-        val flux = if (message is AgentHelloMessage) {
-            val agentId = try {
-                UUID.fromString(message.data.agentId)
-            } catch (e: IllegalArgumentException) {
-                return Mono.error(AgentAuthenticationException("Malformed agent id"))
-            }
-            logger.debug { "${agentSession.sessionId} Agent hello for agent id $agentId" }
-            val ret: Mono<AgentSocketMessage> = agentAuthenticator.authenticate(agentId, message.data.agentSecret)
-                .switchIfEmpty(Mono.error(AgentAuthenticationException("Agent not found or wrong secret")))
-                .map { it.toAgentInformation() }
-                .doOnNext { agentSession.agentInformation = it }
-                .doOnNext { logger.debug { "${agentSession.sessionId} Login for agent id ${it.id}" } }
-                .map { _ -> message }
-            ret
-        } else {
-            Mono.just(message)
+        // After a refusal the session ends: nothing else is processed
+        if (agentSession.authenticationRefused) return Mono.empty()
+        if (message !is AgentHelloMessage) return Mono.just(message)
+
+        val agentId = try {
+            UUID.fromString(message.data.agentId)
+        } catch (e: IllegalArgumentException) {
+            return refuseAgent(agentSession, "Malformed agent id")
         }
-        return flux
+        logger.debug { "${agentSession.sessionId} Agent hello for agent id $agentId" }
+        return agentAuthenticator.authenticate(agentId, message.data.agentSecret)
+            .switchIfEmpty(Mono.defer { refuseAgent<AgentEntity>(agentSession, "Agent not found or wrong secret") })
+            .map { it.toAgentInformation() }
+            .doOnNext { agentSession.agentInformation = it }
+            .doOnNext { logger.debug { "${agentSession.sessionId} Login for agent id ${it.id}" } }
+            .map { _ -> message }
+    }
+
+    /**
+     * Tells the agent that it is refused, and that retrying cannot help, then ends the session. The reason is the same
+     * whatever the cause, so that it does not reveal whether an agent id exists.
+     *
+     * This is not an error of the input: an error cancels the reading of the socket, and Reactor Netty closes the
+     * socket then, before the message is written. The message goes out through the output, which then completes.
+     */
+    private fun <T : Any> refuseAgent(agentSession: AgentSession, why: String): Mono<T> {
+        logger.info { "${agentSession.sessionId} Agent authentication refused: $why" }
+        agentSession.authenticationRefused = true
+        agentSession.agentSessionSocketEmitter?.sendExchange(
+            GenericErrorResponse(ERROR_AUTHENTICATION_FAILED, AUTHENTICATION_FAILED_REASON, irrecoverable = true),
+        )
+        agentSession.agentSessionSocketEmitter?.close()
+        return Mono.empty()
     }
 
     private fun deserializeMessage(agentSession: AgentSession, message: WebSocketMessage): AgentSocketMessage? {
