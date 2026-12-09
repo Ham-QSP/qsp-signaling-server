@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.*
 
 @RestController
 @RequestMapping("/agent")
-@CrossOrigin(origins = ["http://localhost:3000"])
 class AgentController(val agentService: AgentService,
                       val agentSessionService: AgentSessionService) {
 
