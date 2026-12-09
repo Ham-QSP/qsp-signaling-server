@@ -50,10 +50,17 @@ interface AgentSocketMessageResponse {
     val errorMessage: String?
 }
 
+/**
+ * An error, sent to or by an agent.
+ *
+ * [irrecoverable] tells the receiver that retrying cannot help (for instance a wrong secret): it must not try
+ * again, but stop. False, the default, is a transient error.
+ */
 class GenericErrorResponse(
     override val errorCode: Int,
     override val errorMessage: String?,
-    exchangeId: Int = 0
+    exchangeId: Int = 0,
+    val irrecoverable: Boolean = false,
 ) :
     AgentSocketMessage(MESSAGE_ERROR, exchangeId), AgentSocketMessageResponse
 

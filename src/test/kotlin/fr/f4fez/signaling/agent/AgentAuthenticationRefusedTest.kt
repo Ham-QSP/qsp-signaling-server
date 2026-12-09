@@ -21,6 +21,7 @@ import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
 import fr.f4fez.signaling.server.ServerDescription
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -34,6 +35,8 @@ import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.time.Duration
 import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** An agent that cannot authenticate is told why when the socket is closed, instead of a bare close. */
 class AgentAuthenticationRefusedTest {
@@ -60,7 +63,8 @@ class AgentAuthenticationRefusedTest {
         val session = mock(WebSocketSession::class.java)
         `when`(session.id).thenReturn("ws-1")
         `when`(session.receive()).thenReturn(Flux.just(helloFrame))
-        `when`(session.send(any<Publisher<WebSocketMessage>>())).thenReturn(Mono.never())
+        // the first send is the output of the session, which stays open; the next ones (the error message) complete
+        `when`(session.send(any<Publisher<WebSocketMessage>>())).thenReturn(Mono.never(), Mono.empty())
         `when`(session.textMessage(any<String>())).thenReturn(mock(WebSocketMessage::class.java))
         `when`(session.close(any<CloseStatus>())).thenReturn(Mono.empty())
         return session
@@ -73,6 +77,20 @@ class AgentAuthenticationRefusedTest {
         controller(known = false).startSession(session, ServerDescription()).block(Duration.ofSeconds(5))
 
         verify(session).close(CloseStatus.POLICY_VIOLATION.withReason("Agent authentication failed"))
+    }
+
+    @Test
+    fun `the refusal is sent first as an irrecoverable error message`() {
+        val session = socketSending(agentId.toString())
+
+        controller(known = false).startSession(session, ServerDescription()).block(Duration.ofSeconds(5))
+
+        val texts = ArgumentCaptor.forClass(String::class.java)
+        verify(session, org.mockito.Mockito.atLeastOnce()).textMessage(texts.capture())
+        val error = texts.allValues.map { mapper.readTree(it) }.single { it["command"].asText() == "ERROR" }
+        assertEquals(104, error["errorCode"].asInt())
+        assertEquals("Agent authentication failed", error["errorMessage"].asText())
+        assertTrue(error["irrecoverable"].asBoolean(), "a wrong secret will not get better by retrying")
     }
 
     @Test
