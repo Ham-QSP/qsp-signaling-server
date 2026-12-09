@@ -24,7 +24,6 @@ const val MESSAGE_AGENT_HELLO = "AGENT_HELLO"
 const val MESSAGE_CLIENT_INIT = "CLIENT_INIT"
 const val MESSAGE_INIT_RESPONSE = "INIT_RESPONSE"
 const val MESSAGE_ERROR = "ERROR"
-const val MESSAGE_ERROR_LEGACY = "MESSAGE_ERROR"
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
@@ -34,8 +33,7 @@ const val MESSAGE_ERROR_LEGACY = "MESSAGE_ERROR"
 @JsonSubTypes(
     JsonSubTypes.Type(value = AgentHelloMessage::class, name = MESSAGE_AGENT_HELLO),
     JsonSubTypes.Type(value = ClientInitResponseMessage::class, name = MESSAGE_INIT_RESPONSE),
-    // "MESSAGE_ERROR" is the name the agent used for its own errors before the two sides agreed on "ERROR"
-    JsonSubTypes.Type(value = GenericErrorResponse::class, name = MESSAGE_ERROR, names = [MESSAGE_ERROR_LEGACY])
+    JsonSubTypes.Type(value = GenericErrorResponse::class, name = MESSAGE_ERROR)
 )
 sealed class AgentSocketMessage(
     val command: String,

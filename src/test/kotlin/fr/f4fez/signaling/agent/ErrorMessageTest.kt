@@ -46,17 +46,15 @@ class ErrorMessageTest {
     }
 
     @Test
-    fun `an error message sent by an agent is read with its flag, and the former command name is accepted`() {
-        for (command in listOf("ERROR", "MESSAGE_ERROR")) {
-            val message = mapper.readValue(
-                """{"command":"$command","errorCode":102,"errorMessage":"invalid","exchangeId":0,"irrecoverable":true}""",
-                AgentSocketMessage::class.java,
-            )
+    fun `an error message sent by an agent is read with its flag`() {
+        val message = mapper.readValue(
+            """{"command":"ERROR","errorCode":102,"errorMessage":"invalid","exchangeId":0,"irrecoverable":true}""",
+            AgentSocketMessage::class.java,
+        )
 
-            val error = message as GenericErrorResponse
-            assertEquals(102, error.errorCode)
-            assertTrue(error.irrecoverable, "command $command")
-        }
+        val error = message as GenericErrorResponse
+        assertEquals(102, error.errorCode)
+        assertTrue(error.irrecoverable)
     }
 
     @Test
