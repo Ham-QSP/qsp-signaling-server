@@ -31,6 +31,9 @@ import reactor.core.publisher.Mono
 import java.time.Duration
 import java.util.*
 
+/** Close reason sent to an agent that could not be authenticated (at most 123 bytes, a WebSocket limit). */
+const val AUTHENTICATION_FAILED_REASON = "Agent authentication failed"
+
 /** Calls [close] when the agent has not completed its hello handshake after [timeout]. */
 fun helloWatchdog(agentSession: AgentSession, timeout: Duration, close: () -> Mono<Void>): Mono<Void> =
     Mono.delay(timeout)
@@ -89,7 +92,13 @@ class AgentSessionSocketController(
             session.close(CloseStatus.POLICY_VIOLATION)
         }.subscribe()
 
-        return Mono.zip(input, output).then().doFinally { watchdog.dispose() }
+        return Mono.zip(input, output).then()
+            // Tell the agent why it is disconnected. The reason is the same whatever the cause, so that it does
+            // not reveal whether an agent id exists.
+            .onErrorResume(AgentAuthenticationException::class.java) {
+                session.close(CloseStatus.POLICY_VIOLATION.withReason(AUTHENTICATION_FAILED_REASON))
+            }
+            .doFinally { watchdog.dispose() }
     }
 
     fun clientSignal(agentSession: AgentSession, sdp: String): Mono<ClientInitResponsePayload> {
@@ -122,16 +131,26 @@ class AgentSessionSocketController(
         return webSocketMessageFlux.mapNotNull { deserializeMessage(agentSession, it) }
             .flatMap { message -> checkAuthentication(agentSession, message!!) }
             .doOnNext { it?.let { processDeserializedMessage(agentSession, it) } }
-            .doOnError { logger.error(it) { "${agentSession.sessionId} Failed to process message" } }
+            .doOnError {
+                if (it is AgentAuthenticationException) {
+                    logger.info { "${agentSession.sessionId} Agent authentication refused: ${it.message}" }
+                } else {
+                    logger.error(it) { "${agentSession.sessionId} Failed to process message" }
+                }
+            }
             .then()
     }
 
     private fun checkAuthentication(agentSession: AgentSession, message: AgentSocketMessage): Mono<AgentSocketMessage> {
         val flux = if (message is AgentHelloMessage) {
-            val agentId = UUID.fromString(message.data.agentId)
+            val agentId = try {
+                UUID.fromString(message.data.agentId)
+            } catch (e: IllegalArgumentException) {
+                return Mono.error(AgentAuthenticationException("Malformed agent id"))
+            }
             logger.debug { "${agentSession.sessionId} Agent hello for agent id $agentId" }
             val ret: Mono<AgentSocketMessage> = agentAuthenticator.authenticate(agentId, message.data.agentSecret)
-                .switchIfEmpty(Mono.error(NullPointerException("Agent not found")))
+                .switchIfEmpty(Mono.error(AgentAuthenticationException("Agent not found or wrong secret")))
                 .map { it.toAgentInformation() }
                 .doOnNext { agentSession.agentInformation = it }
                 .doOnNext { logger.debug { "${agentSession.sessionId} Login for agent id ${it.id}" } }
