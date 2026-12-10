@@ -15,22 +15,39 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 
 package fr.f4fez.signaling.configuration
 
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.web.reactive.config.CorsRegistry
+import org.springframework.web.cors.CorsConfiguration
+import org.springframework.web.cors.reactive.CorsConfigurationSource
+import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource
 import org.springframework.web.reactive.config.EnableWebFlux
-import org.springframework.web.reactive.config.WebFluxConfigurer
 
+/**
+ * The portals, other than the one served from the same origin, that may call the API from a browser
+ * (a portal run locally against a deployed environment, for instance). Empty: same-origin calls only.
+ */
+@ConfigurationProperties(prefix = "qsp.cors")
+class CorsProperties {
+    var allowedOrigins: List<String> = emptyList()
+}
 
 @Configuration
 @EnableWebFlux
-class WebConfig : WebFluxConfigurer {
+@EnableConfigurationProperties(CorsProperties::class)
+class WebConfig {
 
-    override fun addCorsMappings(registry: CorsRegistry) {
-        registry.addMapping("/**")
-            .allowedOrigins("http://localhost:3000")
-            .allowedMethods("*")
-            .allowedHeaders("*")
-            .allowCredentials(true).maxAge(3600)
-
+    /** Used by the security filter chain (cors()), so that preflights are answered before authentication. */
+    @Bean
+    fun corsConfigurationSource(corsProperties: CorsProperties): CorsConfigurationSource {
+        val configuration = CorsConfiguration().apply {
+            allowedOrigins = corsProperties.allowedOrigins
+            addAllowedMethod("*")
+            addAllowedHeader("*")
+            allowCredentials = true
+            maxAge = 3600
+        }
+        return UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/**", configuration) }
     }
 }

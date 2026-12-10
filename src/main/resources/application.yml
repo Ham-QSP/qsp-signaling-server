@@ -1,6 +1,10 @@
 qsp:
   serverName: "Local dev server"
   serverDescription: "Local execution of the signaling server"
+  # Origins of the portals that may call the API from a browser (here: the portal run with yarn dev)
+  cors:
+    allowed-origins:
+      - http://localhost:3000
 
 server:
   port: 7080
