@@ -32,6 +32,10 @@ agent:
     helloTimeout: 10s
     signalTimeout: 10s
     maxPendingConnections: 100
+    # WebSocket pings to the agents, through the proxies that close idle connections (0s: none)
+    pingInterval: 25s
+    # An agent from which nothing came for this long (not even a pong) is taken as gone
+    idleTimeout: 75s
 
 logging.level:
   root: INFO

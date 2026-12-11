@@ -18,8 +18,14 @@ package fr.f4fez.signaling.server
 data class ServerDescription(
     val serverName: String = "Dev server",
     val description: String = "Todo",
-    val protocolMinorVersion: Int = 1,
+    /** 2: the server pings the agents and announces it with [pingInterval]. */
+    val protocolMinorVersion: Int = 2,
     val serverType: String = "QSP Simple Signal Server",
     val version: String = "0.1.0",
     val protocolMajorVersion: Int = 0,
+    /**
+     * Seconds between two WebSocket pings of the server, null when it does not ping. An agent that receives nothing
+     * for a few intervals can take its connection as dead and connect again.
+     */
+    val pingInterval: Long? = null,
 )

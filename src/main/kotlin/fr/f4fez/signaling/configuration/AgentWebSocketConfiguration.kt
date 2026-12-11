@@ -15,6 +15,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 
 package fr.f4fez.signaling.configuration
 
+import fr.f4fez.signaling.agent.AgentKeepAlive
 import fr.f4fez.signaling.agent.AgentService
 import fr.f4fez.signaling.agent.AgentSessionSocketController
 import fr.f4fez.signaling.agent.AgentWebSocketHandler
@@ -36,6 +37,9 @@ class AgentWebSocketConfiguration(val agentService: AgentService) {
     }
 
     @Bean
-    fun serverDescription(@Value("\${qsp.serverName}") name: String, @Value("\${qsp.serverDescription}") description: String): ServerDescription =
-        ServerDescription(name, description)
+    fun serverDescription(
+        @Value("\${qsp.serverName}") name: String,
+        @Value("\${qsp.serverDescription}") description: String,
+        keepAlive: AgentKeepAlive,
+    ): ServerDescription = ServerDescription(name, description, pingInterval = keepAlive.announcedInterval)
 }

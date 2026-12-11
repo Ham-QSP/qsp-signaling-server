@@ -29,8 +29,13 @@ import org.springframework.web.reactive.socket.WebSocketMessage
 import org.springframework.web.reactive.socket.WebSocketSession
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import reactor.core.publisher.Sinks
+import reactor.core.scheduler.Scheduler
+import reactor.core.scheduler.Schedulers
 import java.time.Duration
 import java.util.*
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** Error code of the message sent to an agent that could not be authenticated. */
 const val ERROR_AUTHENTICATION_FAILED = 104
@@ -52,6 +57,8 @@ class AgentSessionSocketController(
     private val helloTimeout: Duration,
     @Value("\${agent.session.signalTimeout:10s}")
     private val signalTimeout: Duration,
+    private val keepAlive: AgentKeepAlive = AgentKeepAlive(Duration.ZERO, Duration.ZERO),
+    private val keepAliveScheduler: Scheduler = Schedulers.parallel(),
 ) {
     private val logger = KotlinLogging.logger {}
     private val objectMapper: ObjectMapper =
@@ -68,7 +75,12 @@ class AgentSessionSocketController(
             return session.close(CloseStatus.SERVICE_OVERLOAD)
         }
 
-        val input = messageProcessing(agentSession, session.receive())
+        // Any frame of the agent, the pongs included, shows that it is still there
+        val lastReceived = AtomicLong(keepAliveScheduler.now(TimeUnit.MILLISECONDS))
+        val input = messageProcessing(
+            agentSession,
+            session.receive().doOnNext { lastReceived.set(keepAliveScheduler.now(TimeUnit.MILLISECONDS)) },
+        )
 
         val helloFlux = Flux.from(Mono.just(ServerHelloMessage(serverDescription)))
         val connectionFlux = Flux.create {
@@ -89,7 +101,21 @@ class AgentSessionSocketController(
                 logger.info { "{${agentSession.sessionId}} Session canceled" }
                 processConnectionEnd(agentSession)
             }
-        val output = session.send(source.map { objectMapper.writeValueAsString(it) }.map(session::textMessage))
+        val sourceEnded = Sinks.empty<Void>()
+        val messages = source.map { objectMapper.writeValueAsString(it) }.map(session::textMessage)
+            .doFinally { sourceEnded.tryEmitEmpty() }
+        // The pings stop with the messages, so that the output completes (and the close reason of a refusal is sent)
+        val pings = keepAlive.ticks(lastReceived::get, keepAliveScheduler)
+            .takeUntilOther(sourceEnded.asMono())
+            .concatMap { tick ->
+                if (tick == KeepAliveTick.DEAD) {
+                    logger.info { "{${agentSession.sessionId}} Nothing from the agent for ${keepAlive.idleTimeout}, closing" }
+                    session.close(CloseStatus.GOING_AWAY).then(Mono.empty())
+                } else {
+                    Mono.just(session.pingMessage { it.wrap(ByteArray(0)) })
+                }
+            }
+        val output = session.send(Flux.merge(messages, pings))
             // The close reason is for the agents that do not read the error message of a refusal. It is sent when
             // the error message is written, before the end of the input, which closes the socket without a status.
             .then(Mono.defer {
@@ -136,7 +162,9 @@ class AgentSessionSocketController(
         agentSession: AgentSession,
         webSocketMessageFlux: Flux<WebSocketMessage>
     ): Mono<Void> {
-        return webSocketMessageFlux.mapNotNull { deserializeMessage(agentSession, it) }
+        // The pongs (and any other control frame) are not messages of the protocol
+        return webSocketMessageFlux.filter { it.type == WebSocketMessage.Type.TEXT }
+            .mapNotNull { deserializeMessage(agentSession, it) }
             .flatMap { message -> checkAuthentication(agentSession, message!!) }
             .doOnNext { it?.let { processDeserializedMessage(agentSession, it) } }
             .doOnError { logger.error(it) { "${agentSession.sessionId} Failed to process message" } }
