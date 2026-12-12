@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import reactor.core.publisher.Sinks
 import java.util.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,12 +37,21 @@ class AgentSessionService(
 
     val pendingConnectionCount: Int get() = pendingConnections.get()
 
+    /** A signal at each agent that comes online or goes offline. */
+    private val changes = Sinks.many().multicast().directBestEffort<Unit>()
+
+    private fun notifyChange() {
+        // A sink must not be emitted to from two threads at once
+        synchronized(changes) { changes.tryEmitNext(Unit) }
+    }
+
     private fun registerSession(session: AgentSession) {
         sessions[session.sessionId] = session
+        notifyChange()
     }
 
     private fun unregisterSession(sessionId: UUID) {
-        sessions.remove(sessionId)
+        if (sessions.remove(sessionId) != null) notifyChange()
     }
 
     fun getSession(sessionId: String): AgentSession? =
@@ -64,6 +74,17 @@ class AgentSessionService(
                     it.agentDescription!!.version, it.agentDescription!!.agentType
                 )
             }
+
+    /**
+     * The online agents that [subject] may use: the list now, then again each time it changes. A change of an agent
+     * of another user does not send the list again.
+     */
+    fun watchSessions(subject: String): Flux<List<AgentSessionDto>> =
+        // Subscribed to the changes before the first list is read, so that no change is missed in between
+        Flux.merge(changes.asFlux(), Mono.just(Unit))
+            .onBackpressureLatest()
+            .concatMap({ getSessions(subject).sort(compareBy({ it.name }, { it.id })).collectList() }, 1)
+            .distinctUntilChanged()
 
     /** Returns null when too many connections are waiting for their hello. */
     fun createSession(): AgentSession? {

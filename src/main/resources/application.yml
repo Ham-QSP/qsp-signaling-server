@@ -36,6 +36,9 @@ agent:
     pingInterval: 25s
     # An agent from which nothing came for this long (not even a pong) is taken as gone
     idleTimeout: 75s
+  online:
+    # A comment on the idle event streams of the online agents, through the proxies that close idle connections
+    heartbeatInterval: 25s
 
 logging.level:
   root: INFO
