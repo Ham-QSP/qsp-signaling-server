@@ -48,7 +48,7 @@ class AgentSessionServiceTest {
     }
 
     @Test
-    fun `ignores a session whose agent id is not a UUID or whose handshake is not done`() {
+    fun `ignores a session whose agent id is not a UUID or not registered yet`() {
         val id = UUID.randomUUID()
         service.createSession()!!.doHandshake(hello())
         service.createSession()!!

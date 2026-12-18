@@ -58,9 +58,10 @@ class AgentSessionService(
         runCatching { UUID.fromString(sessionId) }.getOrNull()?.let { sessions[it] }
     fun getSession(sessionId: UUID): AgentSession? = sessions[sessionId]
 
-    /** The case is ignored: the hello is authenticated with the id read as a UUID, so an id in capitals finds its session. */
+    /** The case is ignored: the hello is authenticated with the id read as a UUID, so an id in capitals finds its session.
+     *  A session is registered at its handshake: those of the table are all done. */
     fun getSessionByAgentId(agentId: UUID) = sessions.values.firstOrNull {
-        it.handshakeDoneFlag && it.agentDescription?.agentId.equals(agentId.toString(), ignoreCase = true)
+        agentId.toString().equals(it.agentDescription?.agentId, ignoreCase = true)
     }
 
 
