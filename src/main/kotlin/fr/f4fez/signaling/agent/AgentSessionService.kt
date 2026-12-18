@@ -58,7 +58,10 @@ class AgentSessionService(
         runCatching { UUID.fromString(sessionId) }.getOrNull()?.let { sessions[it] }
     fun getSession(sessionId: UUID): AgentSession? = sessions[sessionId]
 
-    fun getSessionByAgentId(agentId: UUID) = sessions.values.filter { it.handshakeDoneFlag }.firstOrNull() { it.agentDescription?.agentId == agentId.toString() }
+    /** Compared as UUIDs: the hello is authenticated that way, so an id in capitals must find its session too. */
+    fun getSessionByAgentId(agentId: UUID) = sessions.values.firstOrNull {
+        it.handshakeDoneFlag && it.agentDescription?.agentId?.let { id -> runCatching { UUID.fromString(id) }.getOrNull() } == agentId
+    }
 
 
     fun getSessions(subject: String): Flux<AgentSessionDto> =
