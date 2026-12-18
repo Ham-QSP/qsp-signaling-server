@@ -55,4 +55,13 @@ class AgentSessionServiceTest {
 
         assertNull(service.getSessionByAgentId(id))
     }
+
+    @Test
+    fun `ignores a session without description`() {
+        val session = service.createSession()!!
+        session.doHandshake(hello())
+        session.agentDescription = null
+
+        assertNull(service.getSessionByAgentId(UUID.randomUUID()))
+    }
 }
