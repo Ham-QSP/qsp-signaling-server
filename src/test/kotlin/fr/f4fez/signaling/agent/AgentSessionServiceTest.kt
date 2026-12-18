@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import java.util.UUID
 import org.mockito.Mockito.mock
 
 class AgentSessionServiceTest {
@@ -34,5 +35,33 @@ class AgentSessionServiceTest {
         second.onConnectionEnd.accept(second)
         assertEquals(0, service.pendingConnectionCount)
         assertNotNull(service.createSession())
+    }
+
+    @Test
+    fun `finds the session of an agent whose id is in capitals`() {
+        val id = UUID.fromString("07b6b37a-565a-487c-b7d3-b7f83d5e0aec")
+        val session = service.createSession()!!
+        session.doHandshake(AgentClientDescription("type", "1", 0, 1, "name", id.toString().uppercase(), "secret", "desc"))
+
+        assertEquals(session, service.getSessionByAgentId(id))
+        assertNull(service.getSessionByAgentId(UUID.randomUUID()))
+    }
+
+    @Test
+    fun `ignores a session whose agent id is not a UUID or not registered yet`() {
+        val id = UUID.randomUUID()
+        service.createSession()!!.doHandshake(hello())
+        service.createSession()!!
+
+        assertNull(service.getSessionByAgentId(id))
+    }
+
+    @Test
+    fun `ignores a session without description`() {
+        val session = service.createSession()!!
+        session.doHandshake(hello())
+        session.agentDescription = null
+
+        assertNull(service.getSessionByAgentId(UUID.randomUUID()))
     }
 }
