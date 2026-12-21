@@ -17,7 +17,6 @@ package fr.f4fez.signaling.management
 import fr.f4fez.signaling.agent.AgentSessionService
 import fr.f4fez.signaling.error.InvalidRequest
 import fr.f4fez.signaling.error.OwnStationAlreadyExistsException
-import fr.f4fez.signaling.error.StationGrantAccessDeniedException
 import fr.f4fez.signaling.error.StationAlreadyExistsException
 import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
@@ -80,22 +79,22 @@ class StationService(
             .map { s -> s.toDTO() }
 
     /**
-     * The user takes a station of their own. The station is created when it does not exist, if the user owns no other
-     * station. An existing station is taken only when it is named like the user, whoever owns it.
+     * The user takes the station named like their account, which the request does not give. The station is created
+     * when it does not exist, if the user owns no other station. An existing one is taken whoever owns it.
      */
     @Transactional
-    fun takeOwnStation(subject: String, station: StationUpdate): Mono<Station> =
-        Mono.fromCallable { station.validate() }
+    fun takeOwnStation(subject: String, station: OwnStationUpdate): Mono<Station> {
+        val mainQRZ = subject.uppercase()
+        return Mono.fromCallable { validateMainQRZ(mainQRZ) }
             .then(stationGrantRepository.findBySubjectAndRole(subject, StationGrantRole.OWNER).map { it.stationId }.collectList())
             .flatMap { owned ->
-                stationRepository.findByMainQRZ(station.mainQRZ)
+                stationRepository.findByMainQRZ(mainQRZ)
                     .flatMap { existing ->
-                        when {
-                            existing.id in owned -> Mono.just(existing.toDTO())
-                            // Whoever owns it, and whatever the user owns: a station named like the user is theirs
-                            existing.mainQRZ == subject.uppercase() -> createGrant(existing.id!!, StationGrantUpdate(subject, StationGrantRole.OWNER))
+                        if (existing.id in owned) {
+                            Mono.just(existing.toDTO())
+                        } else {
+                            createGrant(existing.id!!, StationGrantUpdate(subject, StationGrantRole.OWNER))
                                 .thenReturn(existing.toDTO())
-                            else -> Mono.error(StationGrantAccessDeniedException("Station ${existing.mainQRZ} is not yours"))
                         }
                     }
                     .switchIfEmpty(Mono.defer {
@@ -104,7 +103,7 @@ class StationService(
                         } else {
                             createStation(
                                 StationCreate(
-                                    station.mainQRZ,
+                                    mainQRZ,
                                     station.description,
                                     listOf(StationGrantUpdate(subject, StationGrantRole.OWNER)),
                                 ),
@@ -113,6 +112,7 @@ class StationService(
                     })
             }
             .map { it.copy(role = StationGrantRole.OWNER) }
+    }
 
     fun getAgents(stationId: UUID): Flux<Agent> =
         agentRepository.findByStationId(stationId).map { a -> a.toDTO() }
