@@ -19,6 +19,7 @@ import fr.f4fez.signaling.management.dto.AgentUpdate
 import fr.f4fez.signaling.management.dto.StationGrant
 import fr.f4fez.signaling.management.dto.StationGrantUpdate
 import fr.f4fez.signaling.management.dto.StationCreate
+import fr.f4fez.signaling.management.dto.OwnStationUpdate
 import fr.f4fez.signaling.management.dto.StationUpdate
 import fr.f4fez.signaling.management.dto.Station
 import fr.f4fez.signaling.security.currentUserSubject
@@ -41,7 +42,7 @@ class StationController(val stationService: StationService) {
     fun createStation(@RequestBody station: StationCreate): Mono<Station> = stationService.createStation(station)
 
     @PostMapping("/@me")
-    fun takeOwnStation(@RequestBody station: StationUpdate): Mono<Station> =
+    fun takeOwnStation(@RequestBody station: OwnStationUpdate): Mono<Station> =
         currentUserSubject().flatMap { subject -> stationService.takeOwnStation(subject, station) }
 
     @PreAuthorize("@stationAccess.isMember(#id)")

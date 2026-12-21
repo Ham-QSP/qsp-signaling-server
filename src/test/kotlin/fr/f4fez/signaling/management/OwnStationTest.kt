@@ -19,11 +19,11 @@ import org.springframework.test.web.reactive.server.WebTestClient
 import tools.jackson.databind.JsonNode
 import kotlin.test.assertEquals
 
+/** `POST /station/@me`: the station of the user is named like their account, which the request does not give. */
 class OwnStationTest : StationApiTest() {
-    private fun takeOwn(subject: String, qrz: String, description: String = "mine"): WebTestClient.ResponseSpec =
+    private fun takeOwn(subject: String, body: String = """{"description":"mine"}"""): WebTestClient.ResponseSpec =
         client.asUser(subject).post().uri("/station/@me")
-            .header("Content-Type", "application/json")
-            .bodyValue("""{"mainQRZ":"$qrz","description":"$description"}""").exchange()
+            .header("Content-Type", "application/json").bodyValue(body).exchange()
 
     /** The grants of a station, read by one of its owners. */
     private fun grants(stationId: String, owner: String): Map<String, String> =
@@ -34,105 +34,108 @@ class OwnStationTest : StationApiTest() {
         json(client.asUser(owner).get().uri("/station/$stationId").exchange().expectStatus().isOk)
 
     @Test
-    fun `a user creates a station of their own`() {
-        val alice = uniqueSubject()
+    fun `a user creates the station named like their account`() {
+        val alice = uniqueQrz()
 
-        val created = json(takeOwn(alice, uniqueQrz()).expectStatus().isOk)
+        val created = json(takeOwn(alice).expectStatus().isOk)
 
+        assertEquals(alice, created.get("mainQRZ").asString())
+        assertEquals("mine", created.get("description").asString())
         assertEquals("OWNER", created.get("role").asString())
         assertEquals(mapOf(alice to "OWNER"), grants(created.get("id").asString(), alice))
     }
 
     @Test
-    fun `asking again for the same station changes nothing`() {
-        val alice = uniqueSubject()
-        val qrz = uniqueQrz()
-        val id = json(takeOwn(alice, qrz).expectStatus().isOk).get("id").asString()
+    fun `asking again changes nothing`() {
+        val alice = uniqueQrz()
+        val id = json(takeOwn(alice).expectStatus().isOk).get("id").asString()
 
-        val again = json(takeOwn(alice, qrz).expectStatus().isOk)
+        val again = json(takeOwn(alice, """{"description":"other"}""").expectStatus().isOk)
 
         assertEquals(id, again.get("id").asString())
         assertEquals("OWNER", again.get("role").asString())
+        assertEquals("mine", again.get("description").asString())
         assertEquals(mapOf(alice to "OWNER"), grants(id, alice))
     }
 
     @Test
-    fun `the user named like an existing station becomes its owner`() {
+    fun `the user becomes owner of an existing station named like their account, whoever owns it`() {
         val bob = uniqueSubject()
         val qrz = uniqueQrz()
-        val id = provision(qrz, bob to "OWNER")
-        // The name of the user is compared to the QRZ without the case
-        val user = qrz.lowercase()
+        val id = provision(qrz, bob to "OWNER", qrz to "MEMBER")
 
-        val taken = json(takeOwn(user, qrz, description = "other").expectStatus().isOk)
+        val taken = json(takeOwn(qrz, """{"description":"other"}""").expectStatus().isOk)
 
         assertEquals(id, taken.get("id").asString())
         assertEquals("OWNER", taken.get("role").asString())
-        assertEquals(mapOf(bob to "OWNER", user to "OWNER"), grants(id, bob))
+        assertEquals(mapOf(bob to "OWNER", qrz to "OWNER"), grants(id, bob))
         assertEquals("desc", station(id, bob).get("description").asString())
     }
 
     @Test
-    fun `the user named like an existing station becomes its owner even as a member or owner of another one`() {
+    fun `the name of the account is compared to the QRZ without the case`() {
         val bob = uniqueSubject()
         val qrz = uniqueQrz()
-        val id = provision(qrz, bob to "OWNER", qrz to "MEMBER")
-        takeOwn(qrz, uniqueQrz()).expectStatus().isOk
+        val id = provision(qrz, bob to "OWNER")
+        val user = qrz.lowercase()
 
-        takeOwn(qrz, qrz).expectStatus().isOk
+        takeOwn(user).expectStatus().isOk
 
-        assertEquals(mapOf(bob to "OWNER", qrz to "OWNER"), grants(id, bob))
+        assertEquals(mapOf(bob to "OWNER", user to "OWNER"), grants(id, bob))
     }
 
     @Test
-    fun `a station that is not named like the user cannot be taken`() {
-        val alice = uniqueSubject()
+    fun `the station named like the account is taken even by an owner of another station`() {
         val bob = uniqueSubject()
-        val qrz = uniqueQrz()
-        val id = provision(qrz, bob to "OWNER", alice to "MEMBER")
-        val stranger = uniqueSubject()
+        val alice = uniqueQrz()
+        provision(uniqueQrz(), alice to "OWNER")
+        val id = provision(alice, bob to "OWNER")
 
-        takeOwn(alice, qrz).expectStatus().isForbidden
-        takeOwn(stranger, qrz).expectStatus().isForbidden
+        takeOwn(alice).expectStatus().isOk
 
-        assertEquals(mapOf(bob to "OWNER", alice to "MEMBER"), grants(id, bob))
+        assertEquals(mapOf(bob to "OWNER", alice to "OWNER"), grants(id, bob))
     }
 
     @Test
     fun `a second own station is refused`() {
-        val alice = uniqueSubject()
-        takeOwn(alice, uniqueQrz()).expectStatus().isOk
+        val alice = uniqueQrz()
+        provision(uniqueQrz(), alice to "OWNER")
 
-        takeOwn(alice, uniqueQrz()).expectStatus().isEqualTo(409)
-
-        client.asUser(alice).get().uri("/station").exchange().expectStatus().isOk
-            .expectBody(String::class.java).returnResult().responseBody!!
-            .let { assertEquals(1, mapper.readTree(it).size()) }
+        takeOwn(alice).expectStatus().isEqualTo(409)
     }
 
     @Test
-    fun `an invalid indicative is refused`() {
-        takeOwn(uniqueSubject(), "f4-xyz").expectStatus().isBadRequest
+    fun `an account name that is not a QRZ is refused`() {
+        takeOwn("bad-name").expectStatus().isBadRequest
+        takeOwn("A".repeat(21)).expectStatus().isBadRequest
     }
 
     @Test
-    fun `the body cannot choose the owner`() {
-        val alice = uniqueSubject()
-        val qrz = uniqueQrz()
+    fun `the body can neither name the station nor choose the owner`() {
+        val alice = uniqueQrz()
 
         val created = json(
-            client.asUser(alice).post().uri("/station/@me").header("Content-Type", "application/json")
-                .bodyValue("""{"mainQRZ":"$qrz","description":"","grants":[{"subject":"SOMEONE_ELSE","role":"OWNER"}]}""")
-                .exchange().expectStatus().isOk,
+            takeOwn(
+                alice,
+                """{"mainQRZ":"SOMEONE_ELSE","description":"","grants":[{"subject":"SOMEONE_ELSE","role":"OWNER"}]}""",
+            ).expectStatus().isOk,
         )
 
+        assertEquals(alice, created.get("mainQRZ").asString())
         assertEquals(mapOf(alice to "OWNER"), grants(created.get("id").asString(), alice))
+    }
+
+    @Test
+    fun `a description is not required`() {
+        val alice = uniqueQrz()
+
+        assertEquals("", json(takeOwn(alice, "{}").expectStatus().isOk).get("description").asString())
     }
 
     @Test
     fun `an anonymous caller is refused`() {
         client.post().uri("/station/@me").header("Content-Type", "application/json")
-            .bodyValue("""{"mainQRZ":"${uniqueQrz()}","description":""}""").exchange()
+            .bodyValue("""{"description":""}""").exchange()
             .expectStatus().isUnauthorized
     }
 
