@@ -16,12 +16,14 @@ package fr.f4fez.signaling.management
 
 import fr.f4fez.signaling.agent.AgentSessionService
 import fr.f4fez.signaling.error.InvalidRequest
+import fr.f4fez.signaling.error.OwnStationAlreadyExistsException
 import fr.f4fez.signaling.error.StationAlreadyExistsException
 import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
 import fr.f4fez.signaling.agent.AgentSecrets
 import fr.f4fez.signaling.management.dal.StationEntity
 import fr.f4fez.signaling.management.dal.StationGrantRepository
+import fr.f4fez.signaling.management.dal.StationGrantRole
 import fr.f4fez.signaling.management.dal.StationRepository
 import fr.f4fez.signaling.management.dto.*
 import org.springframework.beans.factory.annotation.Value
@@ -75,6 +77,40 @@ class StationService(
                     .then(Mono.just(s))
             }
             .map { s -> s.toDTO() }
+
+    /**
+     * The user takes a station of their own: the station is created when it does not exist, and the user becomes its
+     * owner when it does. A user owns at most one station.
+     */
+    @Transactional
+    fun takeOwnStation(subject: String, station: StationUpdate): Mono<Station> =
+        Mono.fromCallable { station.validate() }
+            .then(stationGrantRepository.findBySubjectAndRole(subject, StationGrantRole.OWNER).map { it.stationId }.collectList())
+            .flatMap { owned ->
+                stationRepository.findByMainQRZ(station.mainQRZ)
+                    .flatMap { existing ->
+                        when {
+                            existing.id in owned -> Mono.just(existing.toDTO())
+                            owned.isNotEmpty() -> Mono.error(OwnStationAlreadyExistsException(subject))
+                            else -> createGrant(existing.id!!, StationGrantUpdate(subject, StationGrantRole.OWNER))
+                                .thenReturn(existing.toDTO())
+                        }
+                    }
+                    .switchIfEmpty(Mono.defer {
+                        if (owned.isNotEmpty()) {
+                            Mono.error(OwnStationAlreadyExistsException(subject))
+                        } else {
+                            createStation(
+                                StationCreate(
+                                    station.mainQRZ,
+                                    station.description,
+                                    listOf(StationGrantUpdate(subject, StationGrantRole.OWNER)),
+                                ),
+                            )
+                        }
+                    })
+            }
+            .map { it.copy(role = StationGrantRole.OWNER) }
 
     fun getAgents(stationId: UUID): Flux<Agent> =
         agentRepository.findByStationId(stationId).map { a -> a.toDTO() }

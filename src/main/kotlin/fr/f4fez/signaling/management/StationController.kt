@@ -40,6 +40,10 @@ class StationController(val stationService: StationService) {
     @PostMapping
     fun createStation(@RequestBody station: StationCreate): Mono<Station> = stationService.createStation(station)
 
+    @PostMapping("/@me")
+    fun takeOwnStation(@RequestBody station: StationUpdate): Mono<Station> =
+        currentUserSubject().flatMap { subject -> stationService.takeOwnStation(subject, station) }
+
     @PreAuthorize("@stationAccess.isMember(#id)")
     @GetMapping("/{id}")
     fun getStation(@P("id") @PathVariable("id") id: UUID): Mono<Station> = stationService.getStation(id)

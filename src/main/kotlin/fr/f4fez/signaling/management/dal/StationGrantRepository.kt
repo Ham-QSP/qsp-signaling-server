@@ -24,5 +24,6 @@ interface StationGrantRepository : R2dbcRepository<StationGrantEntity, UUID> {
     fun findByIdAndStationId(id: UUID, stationId: UUID): Mono<StationGrantEntity>
     fun deleteByIdAndStationId(id: UUID, stationId: UUID): Mono<Void>
     fun findByStationIdAndSubject(stationId: UUID, subject: String): Mono<StationGrantEntity>
+    fun findBySubjectAndRole(subject: String, role: StationGrantRole): Flux<StationGrantEntity>
     fun existsByStationIdAndSubject(stationId: UUID, subject: String): Mono<Boolean>
 }
