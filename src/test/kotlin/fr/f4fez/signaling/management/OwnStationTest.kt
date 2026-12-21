@@ -57,30 +57,45 @@ class OwnStationTest : StationApiTest() {
     }
 
     @Test
-    fun `a member of an existing station becomes its owner`() {
-        val alice = uniqueSubject()
+    fun `the user named like an existing station becomes its owner`() {
         val bob = uniqueSubject()
         val qrz = uniqueQrz()
-        val id = provision(qrz, bob to "OWNER", alice to "MEMBER")
+        val id = provision(qrz, bob to "OWNER")
+        // The name of the user is compared to the QRZ without the case
+        val user = qrz.lowercase()
 
-        val taken = json(takeOwn(alice, qrz, description = "other").expectStatus().isOk)
+        val taken = json(takeOwn(user, qrz, description = "other").expectStatus().isOk)
 
         assertEquals(id, taken.get("id").asString())
         assertEquals("OWNER", taken.get("role").asString())
-        assertEquals(mapOf(bob to "OWNER", alice to "OWNER"), grants(id, bob))
+        assertEquals(mapOf(bob to "OWNER", user to "OWNER"), grants(id, bob))
         assertEquals("desc", station(id, bob).get("description").asString())
     }
 
     @Test
-    fun `a user without a grant becomes owner of an existing station`() {
-        val carol = uniqueSubject()
+    fun `the user named like an existing station becomes its owner even as a member or owner of another one`() {
         val bob = uniqueSubject()
         val qrz = uniqueQrz()
-        val id = provision(qrz, bob to "OWNER")
+        val id = provision(qrz, bob to "OWNER", qrz to "MEMBER")
+        takeOwn(qrz, uniqueQrz()).expectStatus().isOk
 
-        takeOwn(carol, qrz).expectStatus().isOk
+        takeOwn(qrz, qrz).expectStatus().isOk
 
-        assertEquals(mapOf(bob to "OWNER", carol to "OWNER"), grants(id, bob))
+        assertEquals(mapOf(bob to "OWNER", qrz to "OWNER"), grants(id, bob))
+    }
+
+    @Test
+    fun `a station that is not named like the user cannot be taken`() {
+        val alice = uniqueSubject()
+        val bob = uniqueSubject()
+        val qrz = uniqueQrz()
+        val id = provision(qrz, bob to "OWNER", alice to "MEMBER")
+        val stranger = uniqueSubject()
+
+        takeOwn(alice, qrz).expectStatus().isForbidden
+        takeOwn(stranger, qrz).expectStatus().isForbidden
+
+        assertEquals(mapOf(bob to "OWNER", alice to "MEMBER"), grants(id, bob))
     }
 
     @Test
@@ -93,19 +108,6 @@ class OwnStationTest : StationApiTest() {
         client.asUser(alice).get().uri("/station").exchange().expectStatus().isOk
             .expectBody(String::class.java).returnResult().responseBody!!
             .let { assertEquals(1, mapper.readTree(it).size()) }
-    }
-
-    @Test
-    fun `an owner of a station cannot take another existing station`() {
-        val alice = uniqueSubject()
-        val bob = uniqueSubject()
-        takeOwn(alice, uniqueQrz()).expectStatus().isOk
-        val qrz = uniqueQrz()
-        val id = provision(qrz, bob to "OWNER")
-
-        takeOwn(alice, qrz).expectStatus().isEqualTo(409)
-
-        assertEquals(mapOf(bob to "OWNER"), grants(id, bob))
     }
 
     @Test

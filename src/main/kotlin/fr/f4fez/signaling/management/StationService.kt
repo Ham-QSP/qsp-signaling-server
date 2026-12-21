@@ -17,6 +17,7 @@ package fr.f4fez.signaling.management
 import fr.f4fez.signaling.agent.AgentSessionService
 import fr.f4fez.signaling.error.InvalidRequest
 import fr.f4fez.signaling.error.OwnStationAlreadyExistsException
+import fr.f4fez.signaling.error.StationGrantAccessDeniedException
 import fr.f4fez.signaling.error.StationAlreadyExistsException
 import fr.f4fez.signaling.management.dal.AgentEntity
 import fr.f4fez.signaling.management.dal.AgentRepository
@@ -79,8 +80,8 @@ class StationService(
             .map { s -> s.toDTO() }
 
     /**
-     * The user takes a station of their own: the station is created when it does not exist, and the user becomes its
-     * owner when it does. A user owns at most one station.
+     * The user takes a station of their own. The station is created when it does not exist, if the user owns no other
+     * station. An existing station is taken only when it is named like the user, whoever owns it.
      */
     @Transactional
     fun takeOwnStation(subject: String, station: StationUpdate): Mono<Station> =
@@ -91,9 +92,10 @@ class StationService(
                     .flatMap { existing ->
                         when {
                             existing.id in owned -> Mono.just(existing.toDTO())
-                            owned.isNotEmpty() -> Mono.error(OwnStationAlreadyExistsException(subject))
-                            else -> createGrant(existing.id!!, StationGrantUpdate(subject, StationGrantRole.OWNER))
+                            // Whoever owns it, and whatever the user owns: a station named like the user is theirs
+                            existing.mainQRZ == subject.uppercase() -> createGrant(existing.id!!, StationGrantUpdate(subject, StationGrantRole.OWNER))
                                 .thenReturn(existing.toDTO())
+                            else -> Mono.error(StationGrantAccessDeniedException("Station ${existing.mainQRZ} is not yours"))
                         }
                     }
                     .switchIfEmpty(Mono.defer {
