@@ -24,15 +24,12 @@ import org.springframework.security.test.web.reactive.server.SecurityMockServerC
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /** A real database and the web client the tests of the station API share. */
-@Testcontainers
 @SpringBootTest
 abstract class StationApiTest {
     @Autowired
@@ -72,9 +69,12 @@ abstract class StationApiTest {
     }
 
     companion object {
-        @Container
+        /**
+         * Started once for every test class that extends this one, and stopped with the JVM: Spring keeps the context
+         * of the first class, whose connections would point to a container stopped after it.
+         */
         @JvmStatic
-        val postgres = PostgreSQLContainer("postgres:17")
+        val postgres = PostgreSQLContainer("postgres:17").apply { start() }
 
         @DynamicPropertySource
         @JvmStatic
