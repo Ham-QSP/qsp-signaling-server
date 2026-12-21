@@ -50,7 +50,7 @@ class StationService(
     }
 
     fun getStations(subject: String): Flux<Station> =
-        stationRepository.findByGrantedSubject(subject).map { s -> s.toDTO() }
+        stationRepository.findGrantedBySubject(subject).map { s -> Station(s.id, s.mainQRZ, s.description, s.role) }
 
     fun getStation(id: UUID): Mono<Station> =
         stationRepository.findById(id).map { s -> s.toDTO() }

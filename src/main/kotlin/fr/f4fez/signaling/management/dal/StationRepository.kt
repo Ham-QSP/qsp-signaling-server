@@ -20,10 +20,13 @@ import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.util.*
 
+/** A station and the role a subject has on it. */
+data class GrantedStation(val id: UUID, val mainQRZ: String, val description: String, val role: StationGrantRole)
+
 interface StationRepository : R2dbcRepository<StationEntity, UUID> {
 
-    @Query("select s.id as id, s.main_qrz as main_qrz, s.description as description from station s join station_grant sg on s.id = sg.station_id where sg.subject = :subject")
-    fun findByGrantedSubject(subject: String): Flux<StationEntity>
+    @Query("select s.id as id, s.main_qrz as main_qrz, s.description as description, sg.role as role from station s join station_grant sg on s.id = sg.station_id where sg.subject = :subject")
+    fun findGrantedBySubject(subject: String): Flux<GrantedStation>
 
     fun findByMainQRZ(mainQRZ: String): Mono<StationEntity>
 }
