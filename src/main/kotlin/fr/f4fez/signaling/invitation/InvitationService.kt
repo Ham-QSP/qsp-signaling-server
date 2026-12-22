@@ -18,7 +18,13 @@ package fr.f4fez.signaling.invitation
 import fr.f4fez.signaling.error.InvalidRequest
 import fr.f4fez.signaling.invitation.dto.Invitation
 import fr.f4fez.signaling.invitation.dto.InvitationCreate
+import fr.f4fez.signaling.invitation.dto.InvitationDetail
 import fr.f4fez.signaling.invitation.dto.InvitationLimits
+import fr.f4fez.signaling.management.dal.StationGrantRepository
+import fr.f4fez.signaling.management.dal.StationRepository
+import fr.f4fez.signaling.management.dto.Station
+import org.springframework.dao.DuplicateKeyException
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
@@ -26,12 +32,15 @@ import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.Optional
 import java.util.UUID
 
 @Service
 class InvitationService(
     private val invitations: InvitationRepository,
     private val uses: InvitationUseRepository,
+    private val grants: StationGrantRepository,
+    private val stations: StationRepository,
     private val qsp: QspProperties,
     private val properties: InvitationProperties,
 ) {
@@ -73,6 +82,111 @@ class InvitationService(
     /** Neither revoked, expired nor closed, and not used up. */
     fun isUsable(entity: InvitationEntity, uses: Int, now: Instant): Boolean =
         entity.revokedAt == null && entity.closedAt == null && entity.expiresAt.isAfter(now) && uses < entity.maxUses
+
+    /** The same 404 whatever the reason: unknown, revoked, expired, full, closed or addressed to someone else. */
+    private fun notFound() = ResponseStatusException(HttpStatus.NOT_FOUND)
+
+    private fun addressedTo(entity: InvitationEntity, subject: String) =
+        entity.kind == InvitationKind.LINK || entity.callsign?.uppercase() == subject.uppercase()
+
+    private fun open(entity: InvitationEntity, now: Instant) =
+        entity.revokedAt == null && entity.closedAt == null && entity.expiresAt.isAfter(now)
+
+    fun lookup(subject: String, code: String): Mono<InvitationDetail> =
+        invitations.findByCodeHash(InvitationCodes.hash(code))
+            .flatMap { detailOf(subject, it) }
+            .switchIfEmpty(Mono.error(notFound()))
+
+    fun listForCallsign(subject: String): Flux<InvitationDetail> =
+        invitations.findOpenEmailByCallsign(subject.uppercase())
+            .concatMap { detailOf(subject, it) }
+
+    /** Empty when the invitation is not usable by the subject. */
+    private fun detailOf(subject: String, entity: InvitationEntity): Mono<InvitationDetail> {
+        if (!addressedTo(entity, subject)) return Mono.empty()
+        return uses.countByInvitationId(entity.id!!)
+            .filter { isUsable(entity, it, Instant.now()) }
+            .flatMap {
+                Mono.zip(
+                    stations.findById(entity.stationId),
+                    grants.findByStationIdAndSubject(entity.stationId, subject).map { g -> Optional.of(g.role) }
+                        .defaultIfEmpty(Optional.empty()),
+                )
+            }
+            .map { tuple ->
+                val station = tuple.t1
+                val role = tuple.t2
+                InvitationDetail(
+                    id = entity.id, kind = entity.kind, role = entity.role, stationQrz = station.mainQRZ,
+                    stationDescription = station.description, createdBy = entity.createdBy, expiresAt = entity.expiresAt,
+                    currentRole = role.orElse(null),
+                )
+            }
+    }
+
+    @Transactional
+    fun acceptByCode(subject: String, code: String): Mono<Station> =
+        accept(subject, invitations.lockByCodeHash(InvitationCodes.hash(code)))
+
+    @Transactional
+    fun acceptById(subject: String, id: UUID): Mono<Station> =
+        accept(subject, invitations.lockById(id).filter { it.kind == InvitationKind.EMAIL })
+
+    @Transactional
+    fun declineByCode(subject: String, code: String): Mono<Void> =
+        decline(subject, invitations.lockByCodeHash(InvitationCodes.hash(code)))
+
+    @Transactional
+    fun declineById(subject: String, id: UUID): Mono<Void> =
+        decline(subject, invitations.lockById(id).filter { it.kind == InvitationKind.EMAIL })
+
+    /**
+     * [locked] holds the row lock of the invitation until the end of the transaction, so two acceptances of the last
+     * place are serialized: the second one counts the use of the first.
+     */
+    private fun accept(subject: String, locked: Mono<InvitationEntity>): Mono<Station> =
+        locked
+            .filter { addressedTo(it, subject) && open(it, Instant.now()) }
+            .switchIfEmpty(Mono.error(notFound()))
+            .flatMap { invitation ->
+                uses.countByInvitationId(invitation.id!!).flatMap { count ->
+                    uses.existsByInvitationIdAndSubject(invitation.id, subject).flatMap { already ->
+                        if (already || count >= invitation.maxUses) {
+                            Mono.error(ResponseStatusException(HttpStatus.CONFLICT))
+                        } else {
+                            val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+                            uses.save(InvitationUseEntity(invitation.id, subject, now))
+                                .then(grants.upsertRaisingRole(invitation.stationId, subject, invitation.role.name))
+                                .then(
+                                    if (invitation.kind == InvitationKind.EMAIL) {
+                                        invitations.save(invitation.copy(closedAt = now)).then()
+                                    } else {
+                                        Mono.empty()
+                                    },
+                                )
+                                .then(stationOf(invitation.stationId, subject))
+                        }
+                    }
+                }
+            }
+            .onErrorMap(DuplicateKeyException::class.java) { ResponseStatusException(HttpStatus.CONFLICT) }
+
+    private fun stationOf(stationId: UUID, subject: String): Mono<Station> =
+        Mono.zip(stations.findById(stationId), grants.findByStationIdAndSubject(stationId, subject))
+            .map { Station(it.t1.id!!, it.t1.mainQRZ, it.t1.description, it.t2.role) }
+
+    /** Declining a link consumes nothing; declining an e-mail invitation ends it. */
+    private fun decline(subject: String, locked: Mono<InvitationEntity>): Mono<Void> =
+        locked
+            .filter { addressedTo(it, subject) && open(it, Instant.now()) }
+            .switchIfEmpty(Mono.error(notFound()))
+            .flatMap {
+                if (it.kind == InvitationKind.EMAIL) {
+                    invitations.save(it.copy(closedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS))).then()
+                } else {
+                    Mono.empty()
+                }
+            }
 
     private fun toDto(entity: InvitationEntity, uses: Int) = Invitation(
         id = entity.id!!, kind = entity.kind, role = entity.role, callsign = entity.callsign, email = entity.email,

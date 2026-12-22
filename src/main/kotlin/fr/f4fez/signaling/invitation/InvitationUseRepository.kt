@@ -21,4 +21,5 @@ import java.util.UUID
 
 interface InvitationUseRepository : R2dbcRepository<InvitationUseEntity, UUID> {
     fun countByInvitationId(invitationId: UUID): Mono<Int>
+    fun existsByInvitationIdAndSubject(invitationId: UUID, subject: String): Mono<Boolean>
 }

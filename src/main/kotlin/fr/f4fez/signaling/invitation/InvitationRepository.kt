@@ -15,6 +15,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 
 package fr.f4fez.signaling.invitation
 
+import org.springframework.data.r2dbc.repository.Query
 import org.springframework.data.r2dbc.repository.R2dbcRepository
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
@@ -24,4 +25,16 @@ interface InvitationRepository : R2dbcRepository<InvitationEntity, UUID> {
     fun findByStationId(stationId: UUID): Flux<InvitationEntity>
 
     fun findByIdAndStationId(id: UUID, stationId: UUID): Mono<InvitationEntity>
+
+    fun findByCodeHash(codeHash: String): Mono<InvitationEntity>
+
+    /** Takes the row lock: a concurrent acceptance waits for the end of the transaction. */
+    @Query("select * from invitation where code_hash = :codeHash for update")
+    fun lockByCodeHash(codeHash: String): Mono<InvitationEntity>
+
+    @Query("select * from invitation where id = :id for update")
+    fun lockById(id: UUID): Mono<InvitationEntity>
+
+    @Query("select * from invitation where kind = 'EMAIL' and upper(callsign) = :callsign and closed_at is null and revoked_at is null and expires_at > now()")
+    fun findOpenEmailByCallsign(callsign: String): Flux<InvitationEntity>
 }

@@ -14,6 +14,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
  */
 package fr.f4fez.signaling.management.dal
 
+import org.springframework.data.r2dbc.repository.Modifying
+import org.springframework.data.r2dbc.repository.Query
 import org.springframework.data.r2dbc.repository.R2dbcRepository
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
@@ -26,4 +28,13 @@ interface StationGrantRepository : R2dbcRepository<StationGrantEntity, UUID> {
     fun findByStationIdAndSubject(stationId: UUID, subject: String): Mono<StationGrantEntity>
     fun findBySubjectAndRole(subject: String, role: StationGrantRole): Flux<StationGrantEntity>
     fun existsByStationIdAndSubject(stationId: UUID, subject: String): Mono<Boolean>
+
+    /** Creates the grant, or raises an existing one to OWNER when the sent role is OWNER: a grant is never lowered. */
+    @Modifying
+    @Query(
+        "insert into station_grant (station_id, subject, role) values (:stationId, :subject, :role) " +
+            "on conflict on constraint uq_station_grant_station_id_subject " +
+            "do update set role = case when excluded.role = 'OWNER' then 'OWNER' else station_grant.role end",
+    )
+    fun upsertRaisingRole(stationId: UUID, subject: String, role: String): Mono<Long>
 }
