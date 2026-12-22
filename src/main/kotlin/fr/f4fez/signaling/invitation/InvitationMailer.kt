@@ -21,6 +21,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.mail.javamail.JavaMailSender
 import org.springframework.mail.javamail.MimeMessageHelper
 import org.springframework.stereotype.Component
+import org.thymeleaf.ITemplateEngine
+import org.thymeleaf.context.Context
 import reactor.core.publisher.Mono
 import reactor.core.scheduler.Schedulers
 import java.nio.charset.StandardCharsets
@@ -47,7 +49,7 @@ class MailProperties {
     var from: String = "noreply@localhost"
 }
 
-/** The text and HTML bodies of the invitation mail: every interpolated value is escaped in the HTML. */
+/** The subject and the text body of the invitation mail. The HTML body is the Thymeleaf template `mail/invitation`. */
 object InvitationMail {
     private val DATE = DateTimeFormatter.ofPattern("d MMMM yyyy 'at' HH:mm 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC)
 
@@ -67,32 +69,9 @@ object InvitationMail {
         If you were not expecting it, ignore this mail.
         """.trimIndent()
 
-    fun html(invitedBy: String, stationQrz: String, role: StationGrantRole, expiresAt: Instant, url: String): String {
-        val link = escape(url)
-        return """
-            <html><body>
-            <p><strong>${escape(invitedBy)}</strong> invites you to join the station <strong>${escape(stationQrz)}</strong>
-            as ${escape(roleLabel(role))}.</p>
-            <p><a href="${link}">Accept or decline the invitation</a> (you will need a QSP account).</p>
-            <p>The invitation expires on ${escape(DATE.format(expiresAt))}.<br>
-            If you were not expecting it, ignore this mail.</p>
-            </body></html>
-        """.trimIndent()
-    }
+    fun expires(expiresAt: Instant): String = DATE.format(expiresAt)
 
-    fun escape(value: String): String =
-        buildString {
-            value.forEach {
-                when (it) {
-                    '&' -> append("&amp;")
-                    '<' -> append("&lt;")
-                    '>' -> append("&gt;")
-                    '"' -> append("&quot;")
-                    '\'' -> append("&#39;")
-                    else -> append(it)
-                }
-            }
-        }
+    fun role(role: StationGrantRole): String = roleLabel(role)
 }
 
 /**
@@ -102,6 +81,7 @@ object InvitationMail {
 @Component
 class SmtpInvitationMailer(
     private val mailSender: ObjectProvider<JavaMailSender>,
+    private val templates: ITemplateEngine,
     private val properties: MailProperties,
 ) : InvitationMailer {
     override fun send(
@@ -119,11 +99,25 @@ class SmtpInvitationMailer(
                 setFrom(properties.from)
                 setTo(email)
                 setSubject(InvitationMail.subject(invitedBy, stationQrz))
-                setText(
-                    InvitationMail.text(invitedBy, stationQrz, role, expiresAt, url),
-                    InvitationMail.html(invitedBy, stationQrz, role, expiresAt, url),
-                )
+                setText(InvitationMail.text(invitedBy, stationQrz, role, expiresAt, url), html(invitedBy, stationQrz, role, expiresAt, url))
             }
             sender.send(message)
         }.subscribeOn(Schedulers.boundedElastic())
+
+    /** Thymeleaf escapes every interpolated value (`th:text`, `th:href`). */
+    private fun html(invitedBy: String, stationQrz: String, role: StationGrantRole, expiresAt: Instant, url: String): String =
+        templates.process(
+            "mail/invitation",
+            Context(
+                Locale.ENGLISH,
+                mapOf(
+                    "title" to InvitationMail.subject(invitedBy, stationQrz),
+                    "invitedBy" to invitedBy,
+                    "stationQrz" to stationQrz,
+                    "role" to InvitationMail.role(role),
+                    "expiresAt" to InvitationMail.expires(expiresAt),
+                    "url" to url,
+                ),
+            ),
+        )
 }

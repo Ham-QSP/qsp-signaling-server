@@ -133,14 +133,4 @@ class EmailInvitationTest : StationApiTest() {
         assertEquals("ham@example.org", item.get("email").asString())
         assertTrue(item.get("url") == null || item.get("url").isNull)
     }
-
-    @Test
-    fun `the mail escapes what it interpolates`() {
-        val html = InvitationMail.html("<b>x</b>", "A&B", StationGrantRole.MEMBER, Instant.now(), "http://h/invit?code=a\"b&c=<")
-        assertFalse(html.contains("<b>x"))
-        assertTrue(html.contains("&lt;b&gt;x"))
-        assertTrue(html.contains("A&amp;B"))
-        assertTrue(html.contains("a&quot;b&amp;c=&lt;"))
-        assertNotNull(InvitationMail.text("a", "b", StationGrantRole.MEMBER, Instant.now(), "u"))
-    }
 }

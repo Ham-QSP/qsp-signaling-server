@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.signaling.invitation
 
 import fr.f4fez.signaling.invitation.dto.CodeRequest
+import fr.f4fez.signaling.invitation.dto.InvitationCheck
 import fr.f4fez.signaling.invitation.dto.InvitationDetail
 import fr.f4fez.signaling.management.dto.Station
 import fr.f4fez.signaling.security.currentUserSubject
@@ -29,6 +30,10 @@ import java.util.UUID
 @RestController
 @RequestMapping("/invitation")
 class UserInvitationController(private val service: InvitationService) {
+
+    /** Called by the authentication server only (role SYS_AUTH, see SecurityConfiguration). */
+    @PostMapping("/check")
+    fun check(@RequestBody request: CodeRequest): Mono<InvitationCheck> = service.check(request.code)
 
     @PostMapping("/lookup")
     fun lookup(@RequestBody request: CodeRequest): Mono<InvitationDetail> =

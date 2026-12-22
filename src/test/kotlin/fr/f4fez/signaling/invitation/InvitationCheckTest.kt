@@ -27,7 +27,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-class InternalInvitationTest : StationApiTest() {
+class InvitationCheckTest : StationApiTest() {
     @Autowired
     lateinit var invitations: InvitationRepository
 
@@ -60,7 +60,7 @@ class InternalInvitationTest : StationApiTest() {
     }
 
     private fun check(role: String, code: String): WebTestClient.ResponseSpec =
-        client.asRole(role).post().uri("/internal/invitation/check")
+        client.asRole(role).post().uri("/invitation/check")
             .header("Content-Type", "application/json").bodyValue("""{"code":"$code"}""").exchange()
 
     private fun assertInvalid(code: String) {
@@ -104,11 +104,11 @@ class InternalInvitationTest : StationApiTest() {
     @Test
     fun `only SYS_AUTH may check`() {
         val code = stored().second
-        client.asUser(uniqueSubject()).post().uri("/internal/invitation/check")
+        client.asUser(uniqueSubject()).post().uri("/invitation/check")
             .header("Content-Type", "application/json").bodyValue("""{"code":"$code"}""").exchange()
             .expectStatus().isForbidden
         check("ADMIN", code).expectStatus().isForbidden
-        client.post().uri("/internal/invitation/check")
+        client.post().uri("/invitation/check")
             .header("Content-Type", "application/json").bodyValue("""{"code":"$code"}""").exchange()
             .expectStatus().isUnauthorized
     }

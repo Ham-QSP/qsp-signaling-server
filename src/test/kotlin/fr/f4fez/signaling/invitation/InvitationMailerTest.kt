@@ -34,6 +34,9 @@ import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.mail.MailSendException
 import org.springframework.mail.javamail.JavaMailSender
+import org.thymeleaf.spring6.SpringTemplateEngine
+import org.thymeleaf.templatemode.TemplateMode
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver
 import reactor.test.StepVerifier
 import java.time.Instant
 import java.util.Properties
@@ -43,6 +46,18 @@ class InvitationMailerTest {
     private val url = "https://portal.example/invit?code=SECRETCODE"
 
     private fun properties(from: String = "qsp@example.org") = MailProperties().apply { this.from = from }
+
+    private fun templates() =
+        SpringTemplateEngine().apply {
+            setTemplateResolver(
+                ClassLoaderTemplateResolver().apply {
+                    prefix = "templates/"
+                    suffix = ".html"
+                    templateMode = TemplateMode.HTML
+                    characterEncoding = "UTF-8"
+                },
+            )
+        }
 
     @Suppress("UNCHECKED_CAST")
     private fun providerOf(sender: JavaMailSender?): ObjectProvider<JavaMailSender> {
@@ -84,7 +99,7 @@ class InvitationMailerTest {
     @Test
     fun `the mail is addressed with the configured sender, a subject, and a text and an HTML body`() {
         val sender = senderWithSession()
-        val mailer = SmtpInvitationMailer(providerOf(sender), properties("qsp@example.org"))
+        val mailer = SmtpInvitationMailer(providerOf(sender), templates(), properties("qsp@example.org"))
 
         StepVerifier.create(mailer.send("bob@example.org", "F4FEZ", "F6ABC", StationGrantRole.MEMBER, expiresAt, url)).verifyComplete()
 
@@ -98,15 +113,15 @@ class InvitationMailerTest {
         assertTrue(text.contains("F4FEZ invites you to join the station F6ABC as member."), text)
         assertTrue(text.contains("5 March 2026 at 14:07 UTC"), text)
         assertTrue(text.contains(url), text)
-        assertTrue(html.contains("""<a href="$url">"""), html)
+        assertTrue(html.contains("""href="$url""""), html)
         assertTrue(html.contains("<strong>F6ABC</strong>"), html)
-        assertTrue(html.contains("as member."), html)
+        assertTrue(html.contains("<span>member</span>"), html)
     }
 
     @Test
     fun `the code appears only in the link, never in the subject`() {
         val sender = senderWithSession()
-        val mailer = SmtpInvitationMailer(providerOf(sender), properties())
+        val mailer = SmtpInvitationMailer(providerOf(sender), templates(), properties())
 
         StepVerifier.create(mailer.send("bob@example.org", "F4FEZ", "F6ABC", StationGrantRole.OWNER, expiresAt, url)).verifyComplete()
 
@@ -115,13 +130,13 @@ class InvitationMailerTest {
         val html = parts(message).getValue("text/html")
         assertEquals(1, Regex("SECRETCODE").findAll(html).count())
         assertTrue(html.contains("""href="$url""""))
-        assertTrue(html.contains("as owner."), html)
+        assertTrue(html.contains("<span>owner</span>"), html)
     }
 
     @Test
     fun `hostile values are escaped in the HTML and cannot add headers to the subject`() {
         val sender = senderWithSession()
-        val mailer = SmtpInvitationMailer(providerOf(sender), properties())
+        val mailer = SmtpInvitationMailer(providerOf(sender), templates(), properties())
         val hostile = "<script>alert(1)</script> & \"x\" 'y'\r\nBcc: evil@example.org"
 
         StepVerifier.create(
@@ -136,29 +151,13 @@ class InvitationMailerTest {
     }
 
     @Test
-    fun `escape replaces the five HTML special characters and leaves the rest`() {
-        assertEquals("&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;", InvitationMail.escape("<a href=\"x\">Tom & Jerry's</a>"))
-        assertEquals("plain 73", InvitationMail.escape("plain 73"))
-    }
-
-    @Test
-    fun `the HTML body escapes every interpolated value`() {
-        val html = InvitationMail.html("<i>me</i>", "A&B", StationGrantRole.MEMBER, expiresAt, "https://p/?a=1&b=\"2\"")
-
-        assertFalse(html.contains("<i>"))
-        assertTrue(html.contains("&lt;i&gt;me&lt;/i&gt;"), html)
-        assertTrue(html.contains("A&amp;B"), html)
-        assertTrue(html.contains("""href="https://p/?a=1&amp;b=&quot;2&quot;""""), html)
-    }
-
-    @Test
     fun `the subject loses its line breaks`() {
         assertEquals("a b  c invites you to station X Y", InvitationMail.subject("a b\r\nc", "X\nY"))
     }
 
     @Test
     fun `sending fails when no mail server is configured`() {
-        val mailer = SmtpInvitationMailer(providerOf(null), properties())
+        val mailer = SmtpInvitationMailer(providerOf(null), templates(), properties())
 
         StepVerifier.create(mailer.send("bob@example.org", "F4FEZ", "F6ABC", StationGrantRole.MEMBER, expiresAt, url))
             .expectErrorSatisfies {
@@ -172,7 +171,7 @@ class InvitationMailerTest {
     fun `a failure of the mail server is propagated`() {
         val sender = senderWithSession()
         doThrow(MailSendException("down")).`when`(sender).send(org.mockito.ArgumentMatchers.any(MimeMessage::class.java))
-        val mailer = SmtpInvitationMailer(providerOf(sender), properties())
+        val mailer = SmtpInvitationMailer(providerOf(sender), templates(), properties())
 
         StepVerifier.create(mailer.send("bob@example.org", "F4FEZ", "F6ABC", StationGrantRole.MEMBER, expiresAt, url))
             .expectError(MailSendException::class.java)
@@ -182,7 +181,7 @@ class InvitationMailerTest {
     @Test
     fun `nothing is sent before the mono is subscribed`() {
         val sender = senderWithSession()
-        val mailer = SmtpInvitationMailer(providerOf(sender), properties())
+        val mailer = SmtpInvitationMailer(providerOf(sender), templates(), properties())
 
         mailer.send("bob@example.org", "F4FEZ", "F6ABC", StationGrantRole.MEMBER, expiresAt, url)
 
