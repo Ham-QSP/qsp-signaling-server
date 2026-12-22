@@ -18,6 +18,7 @@ package fr.f4fez.signaling.invitation
 import fr.f4fez.signaling.error.InvalidRequest
 import fr.f4fez.signaling.invitation.dto.Invitation
 import fr.f4fez.signaling.invitation.dto.InvitationCreate
+import fr.f4fez.signaling.invitation.dto.InvitationCheck
 import fr.f4fez.signaling.invitation.dto.InvitationDetail
 import fr.f4fez.signaling.invitation.dto.InvitationLimits
 import fr.f4fez.signaling.management.dal.StationGrantRepository
@@ -142,6 +143,20 @@ class InvitationService(
         invitations.findByCodeHash(InvitationCodes.hash(code))
             .flatMap { detailOf(subject, it) }
             .switchIfEmpty(Mono.error(notFound()))
+
+    /** Whether the code can still be used, consuming nothing. Never an error: the caller only learns valid or not. */
+    fun check(code: String): Mono<InvitationCheck> =
+        invitations.findByCodeHash(InvitationCodes.hash(code))
+            .flatMap { entity ->
+                uses.countByInvitationId(entity.id!!).map { count ->
+                    if (isUsable(entity, count, Instant.now())) {
+                        InvitationCheck(true, entity.callsign.takeIf { entity.kind == InvitationKind.EMAIL })
+                    } else {
+                        InvitationCheck(false)
+                    }
+                }
+            }
+            .defaultIfEmpty(InvitationCheck(false))
 
     fun listForCallsign(subject: String): Flux<InvitationDetail> =
         invitations.findOpenEmailByCallsign(subject.uppercase())

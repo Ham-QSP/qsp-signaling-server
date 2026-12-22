@@ -46,6 +46,7 @@ fun springSecurityFilterChain(
                 .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .pathMatchers("/server/session").permitAll()
                 .pathMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
+                .pathMatchers("/internal/**").hasRole("SYS_AUTH")
                 .anyExchange().authenticated()
             }
         .cors(Customizer.withDefaults())
