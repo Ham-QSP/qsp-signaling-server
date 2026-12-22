@@ -19,5 +19,5 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration
 
 @Configuration
-@EnableConfigurationProperties(QspProperties::class, InvitationProperties::class)
+@EnableConfigurationProperties(QspProperties::class, InvitationProperties::class, MailProperties::class)
 class InvitationConfiguration

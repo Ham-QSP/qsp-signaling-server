@@ -135,11 +135,6 @@ class OwnerInvitationApiTest : StationApiTest() {
     }
 
     @Test
-    fun `the e-mail kind is not available yet`() {
-        create(owner, """{"kind":"EMAIL","validity":"PT168H","maxUses":1,"role":"MEMBER"}""").expectStatus().isBadRequest
-    }
-
-    @Test
     fun `the list counts the uses and leaves out revoked, expired and closed invitations`() {
         val used = stored()
         uses.save(InvitationUseEntity(used.id!!, "someone", Instant.now().truncatedTo(ChronoUnit.MILLIS))).block()

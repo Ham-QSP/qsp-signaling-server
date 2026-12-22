@@ -23,6 +23,7 @@ import fr.f4fez.signaling.invitation.dto.InvitationLimits
 import fr.f4fez.signaling.management.dal.StationGrantRepository
 import fr.f4fez.signaling.management.dal.StationRepository
 import fr.f4fez.signaling.management.dto.Station
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.http.HttpStatus
@@ -35,6 +36,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Optional
 import java.util.UUID
 
+private val logger = KotlinLogging.logger {}
+
 @Service
 class InvitationService(
     private val invitations: InvitationRepository,
@@ -43,23 +46,66 @@ class InvitationService(
     private val stations: StationRepository,
     private val qsp: QspProperties,
     private val properties: InvitationProperties,
+    private val mailer: InvitationMailer,
 ) {
-    fun createLink(stationId: UUID, subject: String, request: InvitationCreate): Mono<Invitation> {
-        if (request.kind != InvitationKind.LINK) throw InvalidRequest("Only link invitations can be created")
-        if (request.validity.isZero || request.validity.isNegative || request.validity > properties.maxValidity) {
-            throw InvalidRequest("validity must be positive and at most ${properties.maxValidity}")
+    fun create(stationId: UUID, subject: String, request: InvitationCreate): Mono<Invitation> =
+        Mono.defer {
+            when (request.kind) {
+                InvitationKind.LINK -> createLink(stationId, subject, request)
+                InvitationKind.EMAIL -> createEmail(stationId, subject, request)
+            }
         }
-        if (request.maxUses < 1 || request.maxUses > properties.maxUses) {
-            throw InvalidRequest("maxUses must be between 1 and ${properties.maxUses}")
+
+    private fun createLink(stationId: UUID, subject: String, request: InvitationCreate): Mono<Invitation> {
+        val validity = request.validity
+        val maxUses = request.maxUses
+        if (validity == null || validity.isZero || validity.isNegative || validity > properties.maxValidity) {
+            return Mono.error(InvalidRequest("validity must be positive and at most ${properties.maxValidity}"))
+        }
+        if (maxUses == null || maxUses < 1 || maxUses > properties.maxUses) {
+            return Mono.error(InvalidRequest("maxUses must be between 1 and ${properties.maxUses}"))
         }
         val code = InvitationCodes.generate()
         val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         val entity = InvitationEntity(
             stationId = stationId, kind = InvitationKind.LINK, role = request.role,
             codeHash = InvitationCodes.hash(code), code = code, callsign = null, email = null,
-            maxUses = request.maxUses, createdBy = subject, createdAt = now, expiresAt = now.plus(request.validity),
+            maxUses = maxUses, createdBy = subject, createdAt = now, expiresAt = now.plus(validity),
         )
         return invitations.save(entity).map { toDto(it, 0) }
+    }
+
+    /**
+     * Saves, then mails; when the mail fails the invitation is deleted, so that no invitation exists that nobody
+     * received. The code only goes into the mail: the row keeps its hash.
+     */
+    private fun createEmail(stationId: UUID, subject: String, request: InvitationCreate): Mono<Invitation> {
+        val callsign = InvitationValidation.normalizedCallsign(request.callsign)
+            ?: return Mono.error(InvalidRequest("This is not a valid callsign"))
+        val email = InvitationValidation.normalizedEmail(request.email)
+            ?: return Mono.error(InvalidRequest("This is not a valid email address"))
+        val code = InvitationCodes.generate()
+        val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+        val entity = InvitationEntity(
+            stationId = stationId, kind = InvitationKind.EMAIL, role = request.role,
+            codeHash = InvitationCodes.hash(code), code = null, callsign = callsign, email = email,
+            maxUses = 1, createdBy = subject, createdAt = now, expiresAt = now.plus(properties.emailValidity),
+        )
+        return stations.findById(stationId)
+            .switchIfEmpty(Mono.error(ResponseStatusException(HttpStatus.NOT_FOUND)))
+            .flatMap { station ->
+                invitations.save(entity).flatMap { saved ->
+                    val url = "${qsp.portalUrl.trimEnd('/')}/invit?code=$code"
+                    mailer.send(email, subject, station.mainQRZ, saved.role, saved.expiresAt, url)
+                        .then(Mono.just(toDto(saved, 0)))
+                        .onErrorResume { error ->
+                            // Neither the message nor the url: they may carry the address or the code
+                            logger.warn { "Invitation mail not sent (${error.javaClass.simpleName}), invitation deleted" }
+                            invitations.deleteById(saved.id!!)
+                                .then(Mono.error(ResponseStatusException(HttpStatus.BAD_GATEWAY, "The invitation mail could not be sent")))
+                        }
+                }
+            }
     }
 
     fun list(stationId: UUID): Flux<Invitation> {

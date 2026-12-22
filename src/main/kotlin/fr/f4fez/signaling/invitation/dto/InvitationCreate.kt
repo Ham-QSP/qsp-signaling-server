@@ -19,9 +19,12 @@ import fr.f4fez.signaling.invitation.InvitationKind
 import fr.f4fez.signaling.management.dal.StationGrantRole
 import java.time.Duration
 
+/** For a LINK, [validity] and [maxUses]; for an EMAIL, [callsign] and [email] (validity and use count are fixed). */
 class InvitationCreate(
     val kind: InvitationKind,
-    val validity: Duration,
-    val maxUses: Int,
     val role: StationGrantRole,
+    val validity: Duration? = null,
+    val maxUses: Int? = null,
+    val callsign: String? = null,
+    val email: String? = null,
 )

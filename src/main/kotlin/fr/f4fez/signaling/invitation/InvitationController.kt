@@ -34,7 +34,7 @@ class InvitationController(private val service: InvitationService) {
     @PreAuthorize("@stationAccess.isOwner(#stationId)")
     @PostMapping
     fun create(@P("stationId") @PathVariable("stationId") stationId: UUID, @RequestBody request: InvitationCreate): Mono<Invitation> =
-        currentUserSubject().flatMap { subject -> service.createLink(stationId, subject, request) }
+        currentUserSubject().flatMap { subject -> service.create(stationId, subject, request) }
 
     @PreAuthorize("@stationAccess.isOwner(#stationId)")
     @GetMapping
