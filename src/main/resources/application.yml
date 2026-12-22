@@ -1,4 +1,9 @@
 qsp:
+  portal-url: http://localhost:3000
+  invitation:
+    max-validity: 30d
+    email-validity: 7d
+    max-uses: 50
   serverName: "Local dev server"
   serverDescription: "Local execution of the signaling server"
   # Origins of the portals that may call the API from a browser (here: the portal run with yarn dev)
