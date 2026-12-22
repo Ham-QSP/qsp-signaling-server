@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.signaling.invitation
 
 import org.springframework.data.r2dbc.repository.R2dbcRepository
+import reactor.core.publisher.Mono
 import java.util.UUID
 
-interface InvitationUseRepository : R2dbcRepository<InvitationUseEntity, UUID>
+interface InvitationUseRepository : R2dbcRepository<InvitationUseEntity, UUID> {
+    fun countByInvitationId(invitationId: UUID): Mono<Int>
+}

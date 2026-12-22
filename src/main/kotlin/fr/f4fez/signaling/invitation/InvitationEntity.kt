@@ -40,4 +40,7 @@ data class InvitationEntity(
 
     @Id
     val id: UUID? = null,
-)
+) {
+    /** The code is a secret: it must never reach a log. */
+    override fun toString() = "InvitationEntity(id=$id, stationId=$stationId, kind=$kind, role=$role)"
+}

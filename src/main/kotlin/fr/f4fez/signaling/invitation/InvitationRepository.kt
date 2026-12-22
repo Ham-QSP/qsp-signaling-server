@@ -16,6 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.signaling.invitation
 
 import org.springframework.data.r2dbc.repository.R2dbcRepository
+import reactor.core.publisher.Flux
+import reactor.core.publisher.Mono
 import java.util.UUID
 
-interface InvitationRepository : R2dbcRepository<InvitationEntity, UUID>
+interface InvitationRepository : R2dbcRepository<InvitationEntity, UUID> {
+    fun findByStationId(stationId: UUID): Flux<InvitationEntity>
+
+    fun findByIdAndStationId(id: UUID, stationId: UUID): Mono<InvitationEntity>
+}
