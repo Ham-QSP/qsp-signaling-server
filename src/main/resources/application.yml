@@ -1,4 +1,12 @@
 qsp:
+  portal-url: http://localhost:3000
+  invitation:
+    max-validity: 30d
+    email-validity: 7d
+    max-uses: 50
+  # Sender of the mails; the mail server itself is set with spring.mail.host (SPRING_MAIL_HOST...), none by default
+  mail:
+    from: noreply@localhost
   serverName: "Local dev server"
   serverDescription: "Local execution of the signaling server"
   # Origins of the portals that may call the API from a browser (here: the portal run with yarn dev)
@@ -24,6 +32,14 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: http://localhost:9000
+  mail:
+    properties:
+      mail:
+        smtp:
+          # A mail server that hangs must not hold a thread forever
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
   output.ansi.enabled: ALWAYS
 agent:
   hmac:
