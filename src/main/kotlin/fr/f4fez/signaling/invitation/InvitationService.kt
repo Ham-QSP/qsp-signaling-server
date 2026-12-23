@@ -20,6 +20,7 @@ import fr.f4fez.signaling.invitation.dto.Invitation
 import fr.f4fez.signaling.invitation.dto.InvitationCreate
 import fr.f4fez.signaling.invitation.dto.InvitationCheck
 import fr.f4fez.signaling.invitation.dto.InvitationDetail
+import fr.f4fez.signaling.invitation.dto.InvitationPreview
 import fr.f4fez.signaling.invitation.dto.InvitationLimits
 import fr.f4fez.signaling.management.dal.StationGrantRepository
 import fr.f4fez.signaling.management.dal.StationRepository
@@ -142,6 +143,17 @@ class InvitationService(
     fun lookup(subject: String, code: String): Mono<InvitationDetail> =
         invitations.findByCodeHash(InvitationCodes.hash(code))
             .flatMap { detailOf(subject, it) }
+            .switchIfEmpty(Mono.error(notFound()))
+
+    /** Public: the station and the inviter of a usable code, before any sign in. Same 404 as [lookup] otherwise. */
+    fun preview(code: String): Mono<InvitationPreview> =
+        invitations.findByCodeHash(InvitationCodes.hash(code))
+            .flatMap { entity ->
+                uses.countByInvitationId(entity.id!!)
+                    .filter { isUsable(entity, it, Instant.now()) }
+                    .flatMap { stations.findById(entity.stationId) }
+                    .map { InvitationPreview(it.mainQRZ, entity.createdBy) }
+            }
             .switchIfEmpty(Mono.error(notFound()))
 
     /** Whether the code can still be used, consuming nothing. Never an error: the caller only learns valid or not. */

@@ -18,6 +18,7 @@ package fr.f4fez.signaling.invitation
 import fr.f4fez.signaling.invitation.dto.CodeRequest
 import fr.f4fez.signaling.invitation.dto.InvitationCheck
 import fr.f4fez.signaling.invitation.dto.InvitationDetail
+import fr.f4fez.signaling.invitation.dto.InvitationPreview
 import fr.f4fez.signaling.management.dto.Station
 import fr.f4fez.signaling.security.currentUserSubject
 import org.springframework.http.HttpStatus
@@ -34,6 +35,10 @@ class UserInvitationController(private val service: InvitationService) {
     /** Called by the authentication server only (role SYS_AUTH, see SecurityConfiguration). */
     @PostMapping("/check")
     fun check(@RequestBody request: CodeRequest): Mono<InvitationCheck> = service.check(request.code)
+
+    /** Open to anyone (see SecurityConfiguration): the code is the secret. Gives only the station and the inviter. */
+    @PostMapping("/preview")
+    fun preview(@RequestBody request: CodeRequest): Mono<InvitationPreview> = service.preview(request.code)
 
     @PostMapping("/lookup")
     fun lookup(@RequestBody request: CodeRequest): Mono<InvitationDetail> =

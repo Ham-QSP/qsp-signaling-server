@@ -229,6 +229,29 @@ class UserInvitationApiTest : StationApiTest() {
         assertNotNull(invitations.findById(inv.id!!).block()!!.closedAt)
     }
 
+    private fun preview(code: String): WebTestClient.ResponseSpec =
+        client.post().uri("/invitation/preview").header("Content-Type", "application/json").bodyValue("{\"code\":\"$code\"}").exchange()
+
+    @Test
+    fun `preview without sign in gives only the station and the inviter`() {
+        val (_, code) = stored(role = StationGrantRole.OWNER)
+        val body = json(preview(code).expectStatus().isOk)
+        assertNotNull(body.get("stationQrz"))
+        assertEquals(owner, body.get("createdBy").asString())
+        assertEquals(setOf("stationQrz", "createdBy"), body.propertyNames().toSet())
+    }
+
+    @Test
+    fun `preview gives the same 404 for unknown, revoked and expired codes`() {
+        val codes = listOf(
+            "unknown",
+            stored(revokedAt = Instant.now().minusSeconds(5)).second,
+            stored(expiresAt = Instant.now().minusSeconds(5)).second,
+        )
+        val bodies = codes.map { json(preview(it).expectStatus().isNotFound).let { b -> "${b.get("status")} ${b.get("error")} ${b.get("message")}" } }
+        assertEquals(1, bodies.toSet().size, bodies.toString())
+    }
+
     @Test
     fun `the user routes need authentication`() {
         client.post().uri("/invitation/lookup").header("Content-Type", "application/json").bodyValue("""{"code":"x"}""")
