@@ -92,4 +92,17 @@ class ClientTransmitRightTest {
 
         assertTrue(offered().isEmpty())
     }
+
+    @Test
+    fun `the offer is written to the agent as the CLIENT_INIT JSON`() {
+        listOf(true, false).forEach { canTransmit ->
+            val json = socketController.objectMapper.readTree(
+                socketController.objectMapper.writeValueAsString(ClientInitMessage(ClientInitPayload("s", canTransmit), 1)),
+            )
+            val expected = socketController.objectMapper.readTree(
+                """{"command":"CLIENT_INIT","exchangeId":1,"data":{"sdp":"s","canTransmit":$canTransmit}}""",
+            )
+            assertEquals(expected, json)
+        }
+    }
 }

@@ -61,7 +61,7 @@ class AgentSessionSocketController(
     private val keepAliveScheduler: Scheduler = Schedulers.parallel(),
 ) {
     private val logger = KotlinLogging.logger {}
-    private val objectMapper: ObjectMapper =
+    internal val objectMapper: ObjectMapper =
         jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
     fun startSession(

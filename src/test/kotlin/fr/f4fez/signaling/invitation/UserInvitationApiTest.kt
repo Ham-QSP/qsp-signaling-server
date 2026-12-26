@@ -181,6 +181,14 @@ class UserInvitationApiTest : StationApiTest() {
     }
 
     @Test
+    fun `an owner invitation raises a transmitter to owner`() {
+        val user = uniqueSubject()
+        post(user, "/invitation/accept", stored(role = StationGrantRole.TRANSMITTER).second).expectStatus().isOk
+        post(user, "/invitation/accept", stored(role = StationGrantRole.OWNER).second).expectStatus().isOk
+        assertEquals(StationGrantRole.OWNER, roleOf(user))
+    }
+
+    @Test
     fun `a member invitation never lowers a transmitter`() {
         val user = uniqueSubject()
         post(user, "/invitation/accept", stored(role = StationGrantRole.TRANSMITTER).second).expectStatus().isOk
