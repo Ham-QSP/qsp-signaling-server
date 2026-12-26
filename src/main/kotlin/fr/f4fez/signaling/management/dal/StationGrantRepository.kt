@@ -29,12 +29,15 @@ interface StationGrantRepository : R2dbcRepository<StationGrantEntity, UUID> {
     fun findBySubjectAndRole(subject: String, role: StationGrantRole): Flux<StationGrantEntity>
     fun existsByStationIdAndSubject(stationId: UUID, subject: String): Mono<Boolean>
 
-    /** Creates the grant, or raises an existing one to OWNER when the sent role is OWNER: a grant is never lowered. */
+    /** Creates the grant, or raises an existing one to the highest of both roles (OWNER, TRANSMITTER, MEMBER): a grant is never lowered. */
     @Modifying
     @Query(
         "insert into station_grant (station_id, subject, role) values (:stationId, :subject, :role) " +
             "on conflict on constraint uq_station_grant_station_id_subject " +
-            "do update set role = case when excluded.role = 'OWNER' then 'OWNER' else station_grant.role end",
+            "do update set role = case " +
+            "when 'OWNER' in (excluded.role, station_grant.role) then 'OWNER' " +
+            "when 'TRANSMITTER' in (excluded.role, station_grant.role) then 'TRANSMITTER' " +
+            "else station_grant.role end",
     )
     fun upsertRaisingRole(stationId: UUID, subject: String, role: String): Mono<Long>
 }

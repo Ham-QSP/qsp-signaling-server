@@ -43,14 +43,11 @@ class AgentService(
         val stationId = agentSession.agentInformation?.stationId
             ?: return Mono.error(StationGrantAccessDeniedException("Agent session has no station information"))
 
-        return stationGrantRepository.existsByStationIdAndSubject(stationId, subject)
-            .flatMap { allowed ->
-                if (!allowed) {
-                    Mono.error(StationGrantAccessDeniedException("No station grant for subject on this station"))
-                } else {
-                    agentSessionSocketController.clientSignal(agentSession, clientSignalCommand.clientSdp)
-                        .map { ClientSignalResponse(it.sdp) }
-                }
+        return stationGrantRepository.findByStationIdAndSubject(stationId, subject)
+            .switchIfEmpty(Mono.error(StationGrantAccessDeniedException("No station grant for subject on this station")))
+            .flatMap { grant ->
+                agentSessionSocketController.clientSignal(agentSession, clientSignalCommand.clientSdp, grant.role.canTransmit)
+                    .map { ClientSignalResponse(it.sdp) }
             }
     }
 
