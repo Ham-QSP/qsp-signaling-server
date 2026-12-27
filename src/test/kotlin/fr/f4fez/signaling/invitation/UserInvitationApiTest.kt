@@ -165,6 +165,37 @@ class UserInvitationApiTest : StationApiTest() {
         assertEquals(StationGrantRole.OWNER, roleOf(member))
     }
 
+    @Test
+    fun `a transmitter invitation raises a member`() {
+        val member = uniqueSubject()
+        post(member, "/invitation/accept", stored(role = StationGrantRole.MEMBER).second).expectStatus().isOk
+        assertEquals(StationGrantRole.MEMBER, roleOf(member))
+        post(member, "/invitation/accept", stored(role = StationGrantRole.TRANSMITTER).second).expectStatus().isOk
+        assertEquals(StationGrantRole.TRANSMITTER, roleOf(member))
+    }
+
+    @Test
+    fun `a transmitter invitation never lowers an owner`() {
+        post(owner, "/invitation/accept", stored(role = StationGrantRole.TRANSMITTER).second).expectStatus().isOk
+        assertEquals(StationGrantRole.OWNER, roleOf(owner))
+    }
+
+    @Test
+    fun `an owner invitation raises a transmitter to owner`() {
+        val user = uniqueSubject()
+        post(user, "/invitation/accept", stored(role = StationGrantRole.TRANSMITTER).second).expectStatus().isOk
+        post(user, "/invitation/accept", stored(role = StationGrantRole.OWNER).second).expectStatus().isOk
+        assertEquals(StationGrantRole.OWNER, roleOf(user))
+    }
+
+    @Test
+    fun `a member invitation never lowers a transmitter`() {
+        val user = uniqueSubject()
+        post(user, "/invitation/accept", stored(role = StationGrantRole.TRANSMITTER).second).expectStatus().isOk
+        post(user, "/invitation/accept", stored(role = StationGrantRole.MEMBER).second).expectStatus().isOk
+        assertEquals(StationGrantRole.TRANSMITTER, roleOf(user))
+    }
+
     @RepeatedTest(5)
     fun `two users racing for the last place yield exactly one success`() {
         val (inv, code) = stored(maxUses = 1)

@@ -82,4 +82,16 @@ Roles are read from the `roles` claim of the access token (prefix `ROLE_` is add
 { "message": "Station F4FEZ already exists", "stationId": "3f1c…" }
 ```
 
-`POST /station/{stationId}/grant` is open to the station OWNER, `ADMIN` and `SYS_AUTH`. It is idempotent: when the subject already has a grant on the station, that grant gets the sent role (a `MEMBER` becomes `OWNER`) instead of a duplicate being created.
+`POST /station/{stationId}/grant` is open to the station OWNER, `ADMIN` and `SYS_AUTH`. It is idempotent: when the subject already has a grant on the station, that grant gets the sent role, whatever it is (it can raise or lower), instead of a duplicate being created.
+
+### Station roles
+
+A grant has one of three roles, from the lowest: `MEMBER` < `TRANSMITTER` < `OWNER`.
+
+- `MEMBER`: listens and reads the station, cannot transmit.
+- `TRANSMITTER`: same, and may transmit. It has no owner operation (grants, invitations, agents).
+- `OWNER`: may transmit and manages the station.
+
+`POST /client/signal` reads the grant of the caller and sends `canTransmit` (`true` for `TRANSMITTER` and `OWNER`) to the agent in `CLIENT_INIT`: `{"sdp":"…","canTransmit":true}`. It is read at each connection only: a role changed meanwhile applies at the next connection.
+
+Accepting an invitation never lowers a role: the grant gets the highest of its current role and the invited one. Only the grant API (`POST`/`PUT`) sets a role as given.

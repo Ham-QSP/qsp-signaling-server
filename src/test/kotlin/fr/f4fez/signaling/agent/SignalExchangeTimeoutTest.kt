@@ -50,7 +50,7 @@ class SignalExchangeTimeoutTest {
     fun `a signal the agent never answers fails after the timeout and leaves no callback`() {
         val session = connectedSession()
 
-        StepVerifier.create(controller.clientSignal(session, "sdp"))
+        StepVerifier.create(controller.clientSignal(session, "sdp", false))
             .expectError(AgentSignalTimeoutException::class.java)
             .verify(Duration.ofSeconds(5))
 
@@ -61,7 +61,7 @@ class SignalExchangeTimeoutTest {
     fun `an answer within the timeout is returned`() {
         val session = connectedSession()
 
-        StepVerifier.create(controller.clientSignal(session, "sdp"))
+        StepVerifier.create(controller.clientSignal(session, "sdp", false))
             .then {
                 val exchangeId = sent.filterIsInstance<ClientInitMessage>().single().exchangeId
                 controller.processAgentInitResponse(
@@ -77,7 +77,7 @@ class SignalExchangeTimeoutTest {
     @Test
     fun `an answer arriving after the timeout is ignored without closing the agent session`() {
         val session = connectedSession()
-        StepVerifier.create(controller.clientSignal(session, "sdp"))
+        StepVerifier.create(controller.clientSignal(session, "sdp", false))
             .expectError(AgentSignalTimeoutException::class.java)
             .verify(Duration.ofSeconds(5))
         val exchangeId = sent.filterIsInstance<ClientInitMessage>().single().exchangeId
@@ -94,7 +94,7 @@ class SignalExchangeTimeoutTest {
     fun `closing the agent session fails the pending exchanges and leaves no callback`() {
         val session = connectedSession()
 
-        StepVerifier.create(controller.clientSignal(session, "sdp"))
+        StepVerifier.create(controller.clientSignal(session, "sdp", false))
             .then {
                 controller.processAgentInitResponse(
                     session, ClientInitResponseMessage(ClientInitResponsePayload("forged", "uuid"), 42),

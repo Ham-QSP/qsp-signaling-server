@@ -16,5 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.signaling.agent
 
 data class ClientInitPayload(
-    val sdp: String
+    val sdp: String,
+    val canTransmit: Boolean,
 )

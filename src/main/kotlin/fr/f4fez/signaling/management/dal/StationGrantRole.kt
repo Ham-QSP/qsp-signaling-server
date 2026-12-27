@@ -14,7 +14,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
  */
 package fr.f4fez.signaling.management.dal
 
-enum class StationGrantRole {
-    OWNER,
-    MEMBER,
+enum class StationGrantRole(val canTransmit: Boolean) {
+    OWNER(true),
+    TRANSMITTER(true),
+    MEMBER(false),
 }

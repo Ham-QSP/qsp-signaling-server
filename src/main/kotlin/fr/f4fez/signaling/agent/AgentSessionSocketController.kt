@@ -61,7 +61,7 @@ class AgentSessionSocketController(
     private val keepAliveScheduler: Scheduler = Schedulers.parallel(),
 ) {
     private val logger = KotlinLogging.logger {}
-    private val objectMapper: ObjectMapper =
+    internal val objectMapper: ObjectMapper =
         jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
     fun startSession(
@@ -135,7 +135,7 @@ class AgentSessionSocketController(
             .doFinally { watchdog.dispose() }
     }
 
-    fun clientSignal(agentSession: AgentSession, sdp: String): Mono<ClientInitResponsePayload> {
+    fun clientSignal(agentSession: AgentSession, sdp: String, canTransmit: Boolean): Mono<ClientInitResponsePayload> {
         logger.debug { "{${agentSession.sessionId}} Send client init" }
         val exchangeId = agentSession.exchangeIdCounter.getAndIncrement()
         val mono = Mono.create<AgentSocketMessage> {
@@ -147,7 +147,7 @@ class AgentSessionSocketController(
             })
             .doFinally { agentSession.sessionExchangeCallbacks.remove(exchangeId) }
         logger.trace { "{${agentSession.sessionId}} Register signal exchange callback for exchangeId: $exchangeId" }
-        sendExchange(agentSession, ClientInitMessage(ClientInitPayload(sdp), exchangeId))
+        sendExchange(agentSession, ClientInitMessage(ClientInitPayload(sdp, canTransmit), exchangeId))
 
         return mono
     }

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 package fr.f4fez.signaling.invitation
 
 import fr.f4fez.signaling.management.StationApiTest
+import fr.f4fez.signaling.management.dal.StationGrantRepository
 import fr.f4fez.signaling.management.dal.StationGrantRole
 import fr.f4fez.signaling.management.dal.StationRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -37,6 +38,9 @@ class InvitationSchemaTest : StationApiTest() {
     @Autowired
     lateinit var stations: StationRepository
 
+    @Autowired
+    lateinit var grants: StationGrantRepository
+
     private fun invitation(stationId: UUID, codeHash: String = InvitationCodes.hash(InvitationCodes.generate())): InvitationEntity {
         val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         return InvitationEntity(
@@ -55,6 +59,16 @@ class InvitationSchemaTest : StationApiTest() {
         assertEquals(InvitationKind.LINK, read.kind)
         assertEquals(StationGrantRole.MEMBER, read.role)
         assertEquals(saved, read)
+    }
+
+    @Test
+    fun `the transmitter role fits in the grant and invitation tables`() {
+        val stationId = station()
+        val saved = invitations.save(invitation(stationId).copy(role = StationGrantRole.TRANSMITTER)).block()!!
+        assertEquals(StationGrantRole.TRANSMITTER, invitations.findById(saved.id!!).block()!!.role)
+
+        grants.upsertRaisingRole(stationId, "transmitter", StationGrantRole.TRANSMITTER.name).block()
+        assertEquals(StationGrantRole.TRANSMITTER, grants.findByStationIdAndSubject(stationId, "transmitter").block()!!.role)
     }
 
     @Test

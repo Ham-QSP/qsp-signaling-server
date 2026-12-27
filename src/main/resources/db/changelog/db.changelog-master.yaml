@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: 00005_invitation.yaml
       relativeToChangelogFile: true
+  - include:
+      file: 00006_transmitter_role.yaml
+      relativeToChangelogFile: true
