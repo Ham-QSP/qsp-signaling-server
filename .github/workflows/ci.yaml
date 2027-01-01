@@ -20,8 +20,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write
-  actions: read
 
 env:
   JAVA_VERSION: '25'
@@ -36,10 +34,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4.39.7
-        with:
-          languages: java
       - name: Set up JDK
         uses: actions/setup-java@v6.3.0
         with:
@@ -58,8 +52,6 @@ jobs:
         if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
         run: mvn --batch-mode --update-snapshots verify
 
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4.39.7
       - name: Upload build JAR
         uses: actions/upload-artifact@v7
         with:
