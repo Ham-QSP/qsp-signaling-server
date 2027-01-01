@@ -11,10 +11,8 @@ The GitHub Actions workflow is defined in `.github/workflows/ci.yaml`.
 On pull requests targeting `main`, and on pushes to `main` or `ciTest`, the pipeline:
 
 - checks out the sources;
-- initializes CodeQL analysis for Java;
 - installs Temurin JDK 25;
 - runs Maven verification with `mvn --batch-mode --update-snapshots verify`;
-- runs the CodeQL analysis;
 - uploads the generated JAR as a workflow artifact.
 
 On pushes to `main`, after the Maven build succeeds, the pipeline also builds and pushes the Docker image:
